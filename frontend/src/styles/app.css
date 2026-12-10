@@ -585,6 +585,20 @@
   background-color: var(--bg-subtle);
 }
 
+.badge-category {
+  color: var(--accent);
+  background-color: var(--accent-soft);
+  border: 1px solid #e0e7ff;
+  margin-bottom: 6px;
+}
+
+.retry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
 .sentiment-meta {
   margin-top: 6px;
   font-size: 12px;

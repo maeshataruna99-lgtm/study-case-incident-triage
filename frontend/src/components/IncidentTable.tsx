@@ -135,6 +135,9 @@ export function IncidentTable({
                     </td>
 
                     <td>
+                      <div>
+                        <span className="badge badge-category">{item.category}</span>
+                      </div>
                       <select
                         aria-label={`Ubah kategori untuk ${item.message_id}`}
                         className="category-select"
@@ -199,15 +202,42 @@ export function IncidentTable({
                         </div>
 
                         {hasFailedSync && (
-                          <button
-                            type="button"
-                            className="btn btn-sm"
-                            disabled={isBusy}
-                            onClick={() => void onRetrySync(item.id, "all")}
-                          >
-                            <RotateCw size={14} strokeWidth={1.5} aria-hidden="true" />
-                            {isBusy ? "Retrying..." : "Retry failed sync"}
-                          </button>
+                          <div className="retry-actions">
+                            {item.integrations.notion.status === "FAILED" && (
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                disabled={isBusy}
+                                onClick={() => void onRetrySync(item.id, "notion")}
+                              >
+                                <RotateCw size={13} strokeWidth={1.5} aria-hidden="true" />
+                                Retry Notion
+                              </button>
+                            )}
+                            {item.integrations.whatsapp.status === "FAILED" && (
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                disabled={isBusy}
+                                onClick={() => void onRetrySync(item.id, "whatsapp")}
+                              >
+                                <RotateCw size={13} strokeWidth={1.5} aria-hidden="true" />
+                                Retry WA
+                              </button>
+                            )}
+                            {item.integrations.notion.status === "FAILED" &&
+                              item.integrations.whatsapp.status === "FAILED" && (
+                                <button
+                                  type="button"
+                                  className="btn btn-sm btn-primary"
+                                  disabled={isBusy}
+                                  onClick={() => void onRetrySync(item.id, "all")}
+                                >
+                                  <RotateCw size={13} strokeWidth={1.5} aria-hidden="true" />
+                                  {isBusy ? "Retrying..." : "Retry all"}
+                                </button>
+                              )}
+                          </div>
                         )}
                       </div>
                     </td>
