@@ -1,81 +1,155 @@
-# Smart Customer Feedback & Incident Triage System
+# 🚨 Smart Customer Feedback & Incident Triage System
 
-Sistem otomatisasi penanganan keluhan dan masukan pelanggan berbasis REST API (Express + TypeScript + Prisma + PostgreSQL), pipeline klasifikasi AI Triage, integrasi eskalasi Notion & WhatsApp dengan *exponential backoff retry*, serta Operational Monitoring Dashboard (React + Vite + TypeScript).
+Sistem otomatisasi penanganan keluhan dan masukan pelanggan berbasis **Webhook Receiver**, **AI Triage & Multimodal NLP Pipeline**, **Eskalasi Notion & WhatsApp dengan Exponential Backoff Retry**, serta **Operational Monitoring Dashboard** dalam arsitektur **Turborepo Monorepo**.
 
-## Arsitektur Singkat
+---
+
+## 📋 Ringkasan Deliverable & Bukti Kesesuaian Study Case
+
+| Bagian Study Case | Syarat Spesifikasi | Bukti Implementasi di Repository |
+|---|---|---|
+| **Bagian A.1 — Webhook Receiver** | `POST /api/webhooks/incoming-message`, validasi payload minimal, simpan data mentah ke PostgreSQL/MySQL | [`backend/src/routes/incident.routes.ts`](./backend/src/routes/incident.routes.ts), [`backend/src/dtos/incident.dto.ts`](./backend/src/dtos/incident.dto.ts), [`backend/prisma/schema.prisma`](./backend/prisma/schema.prisma) (`raw_payload` JSON + `UNIQUE message_id`) |
+| **Bagian A.2 — AI Triage & NLP Pipeline** | LLM API / structured mock → JSON (`Category`, `Sentiment`, `Urgency`, `Summary` max 2 kalimat) + safe parsing | [`backend/src/services/ai-triage.service.ts`](./backend/src/services/ai-triage.service.ts) (mendukung DeepSeek Multimodal, OpenAI, Gemini, OpenRouter, & structured mock fallback) |
+| **Bagian A.3 — Third-Party Integration** | Urgensi `High`/`Critical` memicu Notion Sync & WhatsApp Auto-Reply dengan retry/error handling (`429`/`500`/timeout) | [`backend/src/services/retry.service.ts`](./backend/src/services/retry.service.ts), [`backend/src/services/integrations.service.ts`](./backend/src/services/integrations.service.ts), [`backend/src/services/incident.service.ts`](./backend/src/services/incident.service.ts) |
+| **Bagian B — Operational Dashboard** | React JS: Metrics Overview, Incident Feed Table (badge kategori, urgensi, status sync, filter urgensi), Manual Override & Retry | [`frontend/src/App.tsx`](./frontend/src/App.tsx), [`frontend/src/components/MetricsOverview.tsx`](./frontend/src/components/MetricsOverview.tsx), [`frontend/src/components/IncidentTable.tsx`](./frontend/src/components/IncidentTable.tsx), [`frontend/src/components/WebhookSimulatorModal.tsx`](./frontend/src/components/WebhookSimulatorModal.tsx) |
+| **Bagian C — Laravel Code Review** | Analisis risiko production, regresi WhatsApp, dan checklist pre-release (`OrderStatusController::updateStatus`) | [`REVIEW_NOTES.md`](./REVIEW_NOTES.md) |
+| **Bagian D — QE, Docker & AI Transparency** | Min. 3 automated test di `/tests`, `Dockerfile` + `docker-compose.yml`, `.env.example`, `AI_USAGE.md` | [`tests/`](./tests), [`docker-compose.yml`](./docker-compose.yml), [`backend/Dockerfile`](./backend/Dockerfile), [`frontend/Dockerfile`](./frontend/Dockerfile), [`.env.example`](./.env.example), [`AI_USAGE.md`](./AI_USAGE.md) |
+
+---
+
+## 🛠️ Tech Stack Detail
+
+| Lapisan | Teknologi | Alasan & Kesesuaian Study Case |
+|---|---|---|
+| **Monorepo & Orchestration** | **Turborepo 2.x** + npm workspaces | Menjalankan `/backend` dan `/frontend` serentak lewat satu perintah (`npm start dev` / `npm run dev`) dan build paralel. |
+| **Backend API (Bagian A)** | **Node.js 22**, **Express 5**, **TypeScript 5.8** | Sesuai spesifikasi (*Node.js Express/NestJS*), struktur MVC ketat (`Controller → Service → Repository/Entity`), ringan, dan zero-boilerplate. |
+| **Validasi & Kontrak DTO** | **Zod 3.x** | Validasi ketat payload webhook, query filter, parameter override, dan *safe schema parsing* respons AI Triage. |
+| **Database & ORM (Bagian A)** | **PostgreSQL 16** + **Prisma ORM 6.x** | Sesuai spesifikasi (*PostgreSQL/MySQL*), menyimpan `raw_payload` (JSONB), constraint `UNIQUE` pada `message_id` (idempotency), dan seeder idempotent (`upsert`). |
+| **AI & Multimodal Pipeline** | **DeepSeek API** (`deepseek-flash` multimodal), **OpenAI**, **Gemini**, **OpenRouter**, + **Structured Mock** | Mendukung teks dan lampiran gambar (`image_url` / base64 data URI) dengan *safe JSON parser* dan fallback deterministik jika API key kosong atau respons LLM rusak. |
+| **Frontend Dashboard (Bagian B)** | **React 19**, **Vite 6**, **TypeScript**, **Lucide React** | Sesuai spesifikasi (*React JS ES6+*), desain minimalis kontras tinggi bergaya dokumentasi Stripe, responsif, tanpa dependensi berat. |
+| **Automated Testing (Bagian D)** | **Jest 29**, **ts-jest**, **Supertest 7** | Menguji validasi payload, idempotency `message_id`, parsing output AI (termasuk multimodal DeepSeek), dan retry/fallback HTTP `429`/`500`/timeout. |
+| **Quality & Git Guardrails** | **ESLint 9 (Flat Config)**, **Commitlint**, **Husky** | Menjamin konsistensi kode lintas workspace serta riwayat commit mengikuti Conventional Commits sesuai [`roadmap.md`](./roadmap.md). |
+| **Containerization (Bagian D)** | **Docker** (multi-stage build) + **Docker Compose** + **Nginx 1.27** | Orkestrasi otomatis PostgreSQL → Backend (auto `prisma db push` + seed idempotent) → Frontend dalam satu perintah. |
+
+---
+
+## 🏗️ Arsitektur Sistem
 
 ```text
-Webhook (WhatsApp/Client)
-   │  POST /api/webhooks/incoming-message
+Webhook (WhatsApp / Client / Simulator UI)
+   │  POST /api/webhooks/incoming-message (teks + opsional image_url/base64)
    ▼
-[IncidentController] ── validasi DTO (Zod)
+[IncidentController] ─── Validasi DTO (Zod)
    │
    ▼
-[IncidentService] ───── cek idempotency (`message_id` UNIQUE)
-   ├──▶ [AiTriageService] (OpenAI / Gemini / OpenRouter / Structured Mock + Safe JSON Parser)
+[IncidentService] ────── Cek Idempotency (`message_id` UNIQUE di DB)
+   ├──▶ [AiTriageService] (DeepSeek Multimodal / OpenAI / Gemini / OpenRouter / Mock)
+   │       └─ Safe JSON Parser + batas ringkasan maksimal 2 kalimat
    ├──▶ [IncidentRepository] (Prisma PostgreSQL / InMemory untuk testing)
-   └──▶ Jika Urgency High/Critical:
-          ├──▶ [RetryExecutor] ──▶ [NotionSyncService] (Mock / 429 / 500 / Timeout)
-          └──▶ [RetryExecutor] ──▶ [WhatsAppReplyService] (Mock / 429 / 500 / Timeout)
+   └──▶ Jika Urgency = High atau Critical:
+          ├──▶ [RetryExecutor (Exponential Backoff)] ──▶ [NotionSyncService]
+          └──▶ [RetryExecutor (Exponential Backoff)] ──▶ [WhatsAppReplyService]
 ```
 
-- **Struktur MVC Ketat:** `Controller` (HTTP & DTO) -> `Service` (OOP & orkestrasi) -> `Repository` & `Entity` (akses data & domain).
-- **Idempotency:** Pengiriman ulang webhook dengan `message_id` yang sama mengembalikan HTTP `200` (`idempotent: true`) tanpa duplikasi data maupun eskalasi ulang. Aksi *retry sync* juga melewati integrasi yang sudah berstatus `SUCCESS`.
-- **Standar Engineering:** Lihat [ai_agent.md](./ai_agent.md) dan tahapan pengerjaan di [roadmap.md](./roadmap.md).
+---
 
-## Struktur Repository
+## 📂 Struktur Repository
 
-- `/backend` — REST API Express TypeScript, Prisma schema PostgreSQL, dan idempotent seeder.
-- `/frontend` — Dashboard operasional React JS (gaya minimalis terinspirasi Stripe Docs).
-- `/tests` — Automated test cases (Jest + Supertest).
-- `docker-compose.yml` & `.env.example` — Konfigurasi container dan environment.
-- `REVIEW_NOTES.md` — Hasil tinjauan kode & analisis regresi Laravel (Bagian C).
-- `AI_USAGE.md` — Dokumentasi transparansi alur kerja (Bagian D).
-
-## Menjalankan dengan Docker Compose (Langsung Jalan, Tanpa Perintah Tambahan)
-
-Seluruh variabel environment memiliki nilai default siap pakai di `docker-compose.yml`. Container backend otomatis menjalankan `prisma db push`, seeding data idempotent, dan menyalakan API sebelum frontend aktif:
-
-```bash
-docker compose up --build
+```text
+/
+├── backend/                     # REST API Express + TypeScript + Prisma (MVC + DTO + Entity)
+│   ├── prisma/                  # schema.prisma & idempotent seed.ts
+│   ├── src/                     # config, controllers, dtos, entities, middlewares, repositories, routes, services
+│   └── Dockerfile               # Multi-stage build + auto prisma db push & seed saat start
+├── frontend/                    # Operational Monitoring Dashboard (React + Vite + TypeScript)
+│   ├── src/                     # api, components, styles, types
+│   ├── nginx.conf               # Konfigurasi SPA Nginx
+│   └── Dockerfile               # Multi-stage build React -> Nginx
+├── tests/                       # 3 Automated Test Suites (9 Test Cases)
+│   ├── webhook-validation.test.ts
+│   ├── ai-triage-parser.test.ts
+│   └── external-retry-fallback.test.ts
+├── scripts/run-turbo.mjs        # Wrapper agar `npm start dev` menjalankan seluruh workspace
+├── docker-compose.yml           # Orkestrasi PostgreSQL + Backend + Frontend siap pakai
+├── turbo.json                   # Pipeline Turborepo (dev, build, test)
+├── .env.example                 # Templat variabel environment rapi per kategori
+├── REVIEW_NOTES.md              # Hasil code review & analisis regresi Laravel (Bagian C)
+├── AI_USAGE.md                  # Transparansi penggunaan AI Coding Assistant (Bagian D)
+├── ai_agent.md                  # Kontrak arsitektur & standar engineering repository
+└── roadmap.md                   # Checklist pengerjaan bertahap per commit
 ```
 
-- **Dashboard React:** `http://localhost:5173`
-- **Backend API & Health Check:** `http://localhost:4000/health`
+---
 
-*(Opsional)* Jika ingin memakai API key DeepSeek asli (mendukung analisis gambar multimodal), salin `.env.example` ke `.env`, isi `AI_PROVIDER=deepseek` dan `DEEPSEEK_API_KEY=...`, lalu jalankan ulang `docker compose up --build`.
+## 🚀 Panduan Instalasi Step-by-Step
 
-## Menjalankan Secara Lokal (Turborepo Monorepo)
+### Opsi 1 — Menjalankan via Docker Compose (Direkomendasikan, 1 Perintah Langsung Jalan)
 
-Pastikan Node.js >= 20 dan PostgreSQL aktif, lalu jalankan seluruh workspace (backend + frontend sekaligus) dari root:
+Tidak perlu menyalin `.env` atau menjalankan migrasi/seeding secara manual—seluruh nilai default dan otomatisasi sudah terpasang di `docker-compose.yml` dan `backend/Dockerfile`.
 
-```bash
-# 1. Install seluruh dependency monorepo
-npm install
+1. **Clone repository dan masuk ke direktori proyek:**
+   ```bash
+   git clone https://github.com/maeshataruna99-lgtm/study-case-incident-triage.git
+   cd study-case-incident-triage
+   ```
+2. **Build dan jalankan seluruh service (PostgreSQL, Backend + auto-seed, Frontend):**
+   ```bash
+   docker compose up --build
+   ```
+3. **Buka aplikasi setelah seluruh container berstatus healthy:**
+   - 🖥️ **Operational Dashboard (React):** `http://localhost:5173`
+   - ⚙️ **Backend Health Check:** `http://localhost:4000/health`
+   - 🗄️ **PostgreSQL:** `localhost:5432` (`triage_user` / `incident_triage`)
+4. *(Opsional)* **Aktifkan DeepSeek Multimodal API asli:**
+   Salin `.env.example` ke `.env`, ubah `AI_PROVIDER=deepseek` dan isi `DEEPSEEK_API_KEY`, lalu jalankan ulang `docker compose up --build`.
+5. **Menghentikan seluruh container:**
+   ```bash
+   docker compose down
+   ```
 
-# 2. Sinkronisasi skema database & jalankan seeder idempotent
-npm --prefix backend run prisma:generate
-npm --prefix backend run prisma:push
-npm --prefix backend run prisma:seed
+---
 
-# 3. Jalankan backend (port 4000) & frontend (port 5173) bersamaan via Turborepo
-npm start dev
-# atau: npm run dev
-```
+### Opsi 2 — Menjalankan Secara Lokal (Turborepo Monorepo)
 
-## Daftar Endpoint REST API
+**Prasyarat:** Node.js `>= 20`, npm `>= 10`, dan PostgreSQL aktif.
 
-| Method | Endpoint | Kegunaan |
+1. **Salin konfigurasi environment:**
+   ```bash
+   cp .env.example .env
+   ```
+   *(Sesuaikan `DATABASE_URL` di `.env` dengan kredensial PostgreSQL lokal Anda.)*
+2. **Install seluruh dependency workspace (root, backend, dan frontend):**
+   ```bash
+   npm install
+   ```
+3. **Generate Prisma Client, push skema tabel, dan jalankan seeder idempotent:**
+   ```bash
+   npm --prefix backend run prisma:generate
+   npm --prefix backend run prisma:push
+   npm --prefix backend run prisma:seed
+   ```
+4. **Jalankan Backend (port `4000`) & Frontend (port `5173`) bersamaan lewat Turborepo:**
+   ```bash
+   npm start dev
+   # Alternatif yang setara: npm start  atau  npm run dev
+   ```
+
+---
+
+## 🔌 Daftar Endpoint REST API
+
+| Method | Endpoint | Deskripsi |
 |---|---|---|
-| `GET` | `/health` | Pemeriksaan status layanan & provider AI aktif |
-| `POST` | `/api/webhooks/incoming-message` | Menerima pesan masuk, validasi DTO, AI Triage, dan eskalasi otomatis |
-| `GET` | `/api/incidents` | Daftar insiden dengan filter `?urgency=`, `?category=`, `?search=` |
-| `GET` | `/api/incidents/metrics` | Ringkasan total pesan, distribusi kategori, dan jumlah `High`/`Critical` |
+| `GET` | `/health` | Status kesehatan server dan provider AI yang aktif |
+| `POST` | `/api/webhooks/incoming-message` | Menerima payload webhook (teks + opsional `image_url`), validasi DTO, AI Triage, simpan DB, dan eskalasi otomatis |
+| `GET` | `/api/incidents` | Daftar insiden terurut terbaru (mendukung `?urgency=`, `?category=`, `?search=`) |
+| `GET` | `/api/incidents/metrics` | Ringkasan total pesan masuk, distribusi kategori/urgensi, jumlah `High`/`Critical`, dan jumlah sync gagal |
 | `PATCH` | `/api/incidents/:id/category` | Manual override kategori insiden oleh tim operasional |
-| `POST` | `/api/incidents/:id/retry-sync` | Re-trigger sinkronisasi Notion/WhatsApp yang gagal |
+| `POST` | `/api/incidents/:id/retry-sync` | Memicu ulang sinkronisasi Notion dan/atau WhatsApp (`target: "notion" \| "whatsapp" \| "all"`) secara idempotent |
 
-### Contoh Uji Webhook dengan Lampiran Gambar Multimodal (`curl`)
+### 🧪 Contoh Uji Cepat via `curl`
 
+**1. Kirim webhook dengan lampiran gambar multimodal:**
 ```bash
 curl -X POST http://localhost:4000/api/webhooks/incoming-message \
   -H "Content-Type: application/json" \
@@ -89,15 +163,43 @@ curl -X POST http://localhost:4000/api/webhooks/incoming-message \
   }'
 ```
 
-## Pengujian & Pemeriksaan Kualitas
+**2. Uji Idempotency (kirim ulang `message_id` yang sama → respons HTTP `200`, `idempotent: true`, tanpa duplikat):**
+Jalankan kembali perintah `curl` di atas dengan `message_id: "MSG-2026-101"`.
+
+**3. Simulasi kegagalan integrasi eksternal (`HTTP 429` / `500` / `timeout`) untuk menguji retry:**
+```bash
+curl -X POST http://localhost:4000/api/webhooks/incoming-message \
+  -H "Content-Type: application/json" \
+  -d '{
+    "message_id": "MSG-2026-102",
+    "sender_phone": "+6281198765432",
+    "customer_name": "Siti Rahmawati",
+    "message_text": "Saldo saya terpotong dua kali untuk invoice #INV-9921!",
+    "timestamp": "2026-11-30T10:20:00Z",
+    "simulate_failure": { "notion": "429", "whatsapp": "timeout" }
+  }'
+```
+
+---
+
+## ✅ Pengujian, Linting & Build
 
 ```bash
-# Jalankan seluruh automated test (/tests)
+# 1. Jalankan seluruh automated tests (3 suite, 9 test cases)
 npm test
 
-# Jalankan ESLint lintas backend, frontend, dan tests
+# 2. Jalankan ESLint lintas /backend, /frontend, dan /tests
 npm run lint
 
-# Build produksi backend & frontend
+# 3. Jalankan production build seluruh workspace via Turborepo
 npm run build
 ```
+
+---
+
+## 📚 Dokumen Terkait
+
+- 📝 [**`REVIEW_NOTES.md`**](./REVIEW_NOTES.md) — Hasil *code review* dan analisis regresi Laravel (`OrderStatusController::updateStatus`).
+- 🤖 [**`AI_USAGE.md`**](./AI_USAGE.md) — Dokumentasi transparansi penggunaan AI Coding Assistant & perbaikan manual.
+- 📐 [**`ai_agent.md`**](./ai_agent.md) — Kontrak arsitektur MVC, DTO, Entity, idempotency, dan standar kode.
+- 🗺️ [**`roadmap.md`**](./roadmap.md) — Daftar progres pengerjaan bertahap per commit.
