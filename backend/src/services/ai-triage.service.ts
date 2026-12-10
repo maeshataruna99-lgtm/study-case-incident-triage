@@ -212,7 +212,7 @@ export class AiTriageService implements IAiTriageService {
     }
 
     try {
-      const rawResponse = await this.callExternalLlm(
+      const { rawText, usedImage } = await this.callExternalLlm(
         messageText,
         customerName,
         imageUrl,
@@ -220,8 +220,8 @@ export class AiTriageService implements IAiTriageService {
         this.activeModel,
         apiKey,
       );
-      const label = imageUrl ? `${provider}:multimodal` : provider;
-      return this.parseAiResponse(rawResponse, messageText, customerName, label);
+      const label = usedImage ? `${provider}:multimodal` : provider;
+      return this.parseAiResponse(rawText, messageText, customerName, label);
     } catch {
       return this.analyzeWithHeuristicMock(
         messageText,
@@ -428,7 +428,7 @@ export class AiTriageService implements IAiTriageService {
     provider: AiProviderName,
     model: string,
     apiKey: string,
-  ): Promise<string> {
+  ): Promise<{ rawText: string; usedImage: boolean }> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
 
@@ -441,6 +441,7 @@ export class AiTriageService implements IAiTriageService {
         const endpoint = `${baseUrl}/chat/completions`;
         const payload = this.buildDeepSeekPayload(messageText, customerName, imageUrl);
         payload.model = model || "deepseek-flash";
+        let usedImage = Boolean(imageUrl);
 
         let response = await fetch(endpoint, {
           method: "POST",
@@ -454,6 +455,7 @@ export class AiTriageService implements IAiTriageService {
 
         // Jika endpoint menolak part gambar (HTTP 400), otomatis fallback ke prompt teks DeepSeek
         if (!response.ok && response.status === 400 && imageUrl) {
+          usedImage = false;
           const textOnlyPayload = this.buildDeepSeekPayload(messageText, customerName, null);
           textOnlyPayload.model = model || "deepseek-flash";
           response = await fetch(endpoint, {
@@ -473,7 +475,7 @@ export class AiTriageService implements IAiTriageService {
         const data = (await response.json()) as {
           choices?: Array<{ message?: { content?: string } }>;
         };
-        return data.choices?.[0]?.message?.content ?? "";
+        return { rawText: data.choices?.[0]?.message?.content ?? "", usedImage };
       }
 
       if (provider === "gemini") {
@@ -501,7 +503,10 @@ export class AiTriageService implements IAiTriageService {
         const data = (await response.json()) as {
           candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
         };
-        return data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+        return {
+          rawText: data.candidates?.[0]?.content?.parts?.[0]?.text ?? "",
+          usedImage: Boolean(inlineImage),
+        };
       }
 
       const endpoint =
@@ -537,14 +542,46 @@ export class AiTriageService implements IAiTriageService {
       const data = (await response.json()) as {
         choices?: Array<{ message?: { content?: string } }>;
       };
-      return data.choices?.[0]?.message?.content ?? "";
+      return { rawText: data.choices?.[0]?.message?.content ?? "", usedImage: Boolean(imageUrl) };
     } finally {
       clearTimeout(timer);
     }
   }
 
   /**
-   * Mengonversi `imageUrl` (baik data URI base64 maupun URL HTTP/HTTPS) menjadi objek
+   * Memastikan URL gambar eksternal bukan alamat internal/private IP guna mencegah SSRF.
+   */
+  private isSafePublicImageUrl(rawUrl: string): boolean {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        return false;
+      }
+      const host = parsed.hostname.toLowerCase();
+      if (
+        host === "localhost" ||
+        host === "::1" ||
+        host.endsWith(".local") ||
+        host.endsWith(".internal") ||
+        /^127\./.test(host) ||
+        /^10\./.test(host) ||
+        /^192\.168\./.test(host) ||
+        /^169\.254\./.test(host) ||
+        /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(host) ||
+        /^0\./.test(host) ||
+        /^f[cd][0-9a-f]{2}:/i.test(host) ||
+        /^fe80:/i.test(host)
+      ) {
+        return false;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Mengonversi `imageUrl` (baik data URI base64 maupun URL HTTP/HTTPS publik) menjadi objek
    * `inline_data` untuk Gemini API (maksimal 5MB). Mengembalikan `null` bila tidak valid/gagal diunduh.
    */
   private async resolveGeminiInlineImage(
@@ -556,7 +593,7 @@ export class AiTriageService implements IAiTriageService {
       return match ? { mime_type: match[1], data: match[2] } : null;
     }
 
-    if (!/^https?:\/\//i.test(imageUrl)) {
+    if (!this.isSafePublicImageUrl(imageUrl)) {
       return null;
     }
 

@@ -65,7 +65,7 @@ Webhook (WhatsApp / Client / Simulator UI)
 │   ├── src/                     # api, components, styles, types
 │   ├── nginx.conf               # Konfigurasi SPA Nginx
 │   └── Dockerfile               # Multi-stage build React -> Nginx
-├── tests/                       # 3 Automated Test Suites (9 Test Cases)
+├── tests/                       # 3 Automated Test Suites (13 Test Cases)
 │   ├── webhook-validation.test.ts
 │   ├── ai-triage-parser.test.ts
 │   └── external-retry-fallback.test.ts
@@ -185,7 +185,7 @@ curl -X POST http://localhost:4000/api/webhooks/incoming-message \
 ## ✅ Pengujian, Linting & Build
 
 ```bash
-# 1. Jalankan seluruh automated tests (3 suite, 9 test cases)
+# 1. Jalankan seluruh automated tests (3 suite, 13 test cases)
 npm test
 
 # 2. Jalankan ESLint lintas /backend, /frontend, dan /tests

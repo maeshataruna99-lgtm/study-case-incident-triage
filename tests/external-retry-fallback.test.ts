@@ -124,4 +124,69 @@ describe("External Integration Retry & Fallback", () => {
     expect(isRetryableError(new ExternalApiError("Bad gateway", 502, true))).toBe(true);
     expect(isRetryableError(new ExternalApiError("Forbidden", 403, true))).toBe(false);
   });
+
+  it("mengenali network error transient di dalam error.cause.code (Node.js fetch/undici)", () => {
+    const fetchTimeoutErr = Object.assign(new TypeError("fetch failed"), {
+      cause: { code: "UND_ERR_CONNECT_TIMEOUT" },
+    });
+    const fetchResetErr = Object.assign(new TypeError("fetch failed"), {
+      cause: { code: "ECONNRESET" },
+    });
+    const nonTransientCause = Object.assign(new TypeError("fetch failed"), {
+      cause: { code: "ERR_INVALID_URL" },
+    });
+
+    expect(isRetryableError(fetchTimeoutErr)).toBe(true);
+    expect(isRetryableError(fetchResetErr)).toBe(true);
+    expect(isRetryableError(nonTransientCause)).toBe(false);
+  });
+
+  it("mencegah duplikasi pemanggilan saat dua operator menekan retry secara bersamaan", async () => {
+    const repository = new InMemoryIncidentRepository();
+    const aiTriageService = new AiTriageService({
+      provider: "mock",
+      apiKey: "",
+      model: "mock",
+      timeoutMs: 1000,
+    });
+    const notionService = new NotionSyncService(0);
+    const whatsappService = new WhatsAppReplyService(0);
+    const retryExecutor = new RetryExecutor({ maxAttempts: 1, baseDelayMs: 5 });
+
+    const app = createApp({
+      repository,
+      aiTriageService,
+      notionService,
+      whatsappService,
+      retryExecutor,
+    });
+
+    const created = await request(app)
+      .post("/api/webhooks/incoming-message")
+      .send({
+        message_id: "MSG-CONCURRENT-RETRY-01",
+        sender_phone: "+6281198765432",
+        customer_name: "Siti Rahmawati",
+        message_text: "Aplikasi force close saat saya klik tombol bayar!",
+        timestamp: "2026-11-30T10:18:00Z",
+        simulate_failure: { notion: "500" },
+      });
+
+    const incidentId = created.body.data.id as string;
+    const notionSpy = jest.spyOn(notionService, "createIncidentTicket").mockImplementation(
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        return { ticketId: "NTN-CONCURRENT-OK" };
+      },
+    );
+
+    const [retryA, retryB] = await Promise.all([
+      request(app).post(`/api/incidents/${incidentId}/retry-sync`).send({ target: "notion" }),
+      request(app).post(`/api/incidents/${incidentId}/retry-sync`).send({ target: "notion" }),
+    ]);
+
+    expect(retryA.status).toBe(200);
+    expect(retryB.status).toBe(200);
+    expect(notionSpy).toHaveBeenCalledTimes(1);
+  });
 });

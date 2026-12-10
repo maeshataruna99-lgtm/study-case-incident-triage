@@ -33,6 +33,8 @@ export interface ProcessWebhookResult {
  * manual override kategori, dan re-trigger sinkronisasi yang gagal.
  */
 export class IncidentService {
+  private readonly activeRetries = new Set<string>();
+
   constructor(
     private readonly repository: IIncidentRepository,
     private readonly aiTriageService: IAiTriageService,
@@ -132,8 +134,8 @@ export class IncidentService {
   }
 
   /**
-   * Memicu ulang sinkronisasi Notion dan/atau WhatsApp secara idempotent.
-   * Integrasi yang sudah berstatus `SUCCESS` tidak akan dikirim ulang.
+   * Memicu ulang sinkronisasi Notion dan/atau WhatsApp secara idempotent & aman terhadap klik bersamaan.
+   * Integrasi yang sudah `SUCCESS` atau sedang diproses oleh request paralel lain tidak dikirim ulang.
    */
   async retrySync(id: string, target: RetrySyncDto["target"]): Promise<IncidentEntity | null> {
     const incident = await this.repository.findById(id);
@@ -141,7 +143,16 @@ export class IncidentService {
       return null;
     }
 
-    return this.runExternalIntegrations(incident, target);
+    if (this.activeRetries.has(id)) {
+      return incident;
+    }
+
+    this.activeRetries.add(id);
+    try {
+      return await this.runExternalIntegrations(incident, target);
+    } finally {
+      this.activeRetries.delete(id);
+    }
   }
 
   /**

@@ -40,8 +40,28 @@ const TRANSIENT_NETWORK_CODES = new Set([
 ]);
 
 /**
+ * Mengekstrak kode error jaringan dari `err.code` maupun `err.cause.code` (standar Node.js fetch/undici).
+ */
+function extractNetworkErrorCode(err: Error): string | null {
+  const directCode = (err as NodeJS.ErrnoException).code;
+  if (typeof directCode === "string") {
+    return directCode;
+  }
+
+  const cause = (err as Error & { cause?: unknown }).cause;
+  if (cause && typeof cause === "object" && "code" in cause) {
+    const causeCode = (cause as { code?: unknown }).code;
+    if (typeof causeCode === "string") {
+      return causeCode;
+    }
+  }
+
+  return null;
+}
+
+/**
  * Klasifikasi eksplisit apakah suatu error bersifat sementara (transient) dan layak di-retry.
- * Hanya mengizinkan retry untuk HTTP 408/429/5xx atau kegagalan jaringan/timeout;
+ * Hanya mengizinkan retry untuk HTTP 408/429/5xx atau kegagalan jaringan/timeout (`err.code` & `err.cause.code`);
  * menolak retry untuk error permanen (HTTP 400/401/403/404, validasi, atau bug konfigurasi).
  */
 export function isRetryableError(err: unknown): boolean {
@@ -56,8 +76,8 @@ export function isRetryableError(err: unknown): boolean {
     if (err.name === "AbortError" || err.name === "TimeoutError") {
       return true;
     }
-    const code = (err as NodeJS.ErrnoException).code;
-    if (typeof code === "string" && TRANSIENT_NETWORK_CODES.has(code)) {
+    const code = extractNetworkErrorCode(err);
+    if (code && TRANSIENT_NETWORK_CODES.has(code)) {
       return true;
     }
     if (/timeout|timed out|socket hang up/i.test(err.message)) {
