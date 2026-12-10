@@ -11,6 +11,7 @@ import {
   type IIncidentRepository,
   type PaginatedIncidentsResult,
 } from "../repositories/incident.repository";
+import { HttpError } from "../middlewares/error-handler.middleware";
 import type { IAiTriageService } from "./ai-triage.service";
 import type {
   FailureSimulationMode,
@@ -41,6 +42,7 @@ export class IncidentService {
     private readonly notionService: INotionSyncService,
     private readonly whatsappService: IWhatsAppReplyService,
     private readonly retryExecutor: RetryExecutor,
+    private readonly allowFailureSimulation = true,
   ) {}
 
   /**
@@ -48,6 +50,17 @@ export class IncidentService {
    * Jika `message_id` sudah pernah diproses, mengembalikan record lama tanpa eskalasi ulang.
    */
   async processIncomingWebhook(dto: IncomingWebhookDto): Promise<ProcessWebhookResult> {
+    if (
+      !this.allowFailureSimulation &&
+      (dto.simulate_failure?.notion !== undefined || dto.simulate_failure?.whatsapp !== undefined)
+    ) {
+      throw new HttpError(
+        403,
+        "Mode simulasi kegagalan (`simulate_failure`) dinonaktifkan oleh konfigurasi server.",
+        undefined,
+        "FEATURE_DISABLED",
+      );
+    }
     const existing = await this.repository.findByMessageId(dto.message_id);
     if (existing) {
       return { incident: existing, idempotent: true };

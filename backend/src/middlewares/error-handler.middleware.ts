@@ -10,6 +10,7 @@ export class HttpError extends Error {
     public readonly statusCode: number,
     message: string,
     public readonly details?: unknown,
+    public readonly code = "REQUEST_ERROR",
   ) {
     super(message);
     this.name = "HttpError";
@@ -41,7 +42,7 @@ export function errorHandlerMiddleware(
 
   if (err instanceof HttpError) {
     res.status(err.statusCode).json({
-      error: "REQUEST_ERROR",
+      error: err.code,
       message: redactSecrets(err.message),
       ...(err.details ? { details: err.details } : {}),
     });

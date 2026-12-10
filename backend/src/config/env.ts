@@ -1,6 +1,19 @@
 import "dotenv/config";
 import { z } from "zod";
 
+const envBoolean = (defaultValue: boolean) =>
+  z
+    .union([z.boolean(), z.string()])
+    .optional()
+    .transform((val) => {
+      if (val === undefined || val === "") return defaultValue;
+      if (typeof val === "boolean") return val;
+      const normalized = val.trim().toLowerCase();
+      if (["true", "1", "yes", "on"].includes(normalized)) return true;
+      if (["false", "0", "no", "off"].includes(normalized)) return false;
+      return defaultValue;
+    });
+
 /**
  * Skema validasi variabel environment backend.
  * Mendukung provider AI: mock, deepseek (multimodal), openai, gemini, dan openrouter.
@@ -23,6 +36,8 @@ const envSchema = z.object({
   EXTERNAL_RETRY_BASE_DELAY_MS: z.coerce.number().int().min(10).max(5000).default(200),
   NOTION_MOCK_FAIL_RATE: z.coerce.number().min(0).max(1).default(0),
   WHATSAPP_MOCK_FAIL_RATE: z.coerce.number().min(0).max(1).default(0),
+  ALLOW_RUNTIME_MODEL_SWITCH: envBoolean(true),
+  ALLOW_FAILURE_SIMULATION: envBoolean(true),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

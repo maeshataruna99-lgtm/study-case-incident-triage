@@ -44,6 +44,8 @@ export interface AppDependencies {
   whatsappService?: IWhatsAppReplyService;
   retryExecutor?: RetryExecutor;
   rateLimit?: RateLimitConfig;
+  allowRuntimeModelSwitch?: boolean;
+  allowFailureSimulation?: boolean;
 }
 
 /**
@@ -86,12 +88,16 @@ export function createApp(deps: AppDependencies = {}): Express {
       baseDelayMs: env.EXTERNAL_RETRY_BASE_DELAY_MS,
     });
 
+  const allowRuntimeModelSwitch = deps.allowRuntimeModelSwitch ?? env.ALLOW_RUNTIME_MODEL_SWITCH;
+  const allowFailureSimulation = deps.allowFailureSimulation ?? env.ALLOW_FAILURE_SIMULATION;
+
   const incidentService = new IncidentService(
     repository,
     aiTriageService,
     notionService,
     whatsappService,
     retryExecutor,
+    allowFailureSimulation,
   );
   const incidentController = new IncidentController(incidentService);
 
@@ -126,6 +132,14 @@ export function createApp(deps: AppDependencies = {}): Express {
 
   app.patch("/api/ai/model", (req, res, next) => {
     try {
+      if (!allowRuntimeModelSwitch) {
+        res.status(403).json({
+          error: "FEATURE_DISABLED",
+          message: "Pengubahan model AI saat runtime dinonaktifkan oleh konfigurasi server.",
+        });
+        return;
+      }
+
       const { provider, model } = selectModelSchema.parse(req.body);
       const updated =
         aiTriageService instanceof AiTriageService
