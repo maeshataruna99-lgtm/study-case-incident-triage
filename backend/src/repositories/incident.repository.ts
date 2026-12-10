@@ -177,8 +177,13 @@ export class PrismaIncidentRepository implements IIncidentRepository {
       const searchConditions: Prisma.IncidentWhereInput[] = [
         { messageId: { contains: filter.search, mode: "insensitive" } },
         { customerName: { contains: filter.search, mode: "insensitive" } },
+        { senderPhone: { contains: filter.search, mode: "insensitive" } },
         { messageText: { contains: filter.search, mode: "insensitive" } },
         { summary: { contains: filter.search, mode: "insensitive" } },
+        { category: { contains: filter.search, mode: "insensitive" } },
+        { urgency: { contains: filter.search, mode: "insensitive" } },
+        { notionTicketId: { contains: filter.search, mode: "insensitive" } },
+        { whatsappMessageRef: { contains: filter.search, mode: "insensitive" } },
       ];
       if (where.OR) {
         where.AND = [...(Array.isArray(where.AND) ? where.AND : []), { OR: searchConditions }];
@@ -309,7 +314,7 @@ export class InMemoryIncidentRepository implements IIncidentRepository {
           }
         }
         if (searchLower) {
-          const haystack = `${item.messageId} ${item.customerName} ${item.messageText} ${item.summary}`.toLowerCase();
+          const haystack = `${item.messageId} ${item.customerName} ${item.senderPhone} ${item.messageText} ${item.summary} ${item.category} ${item.urgency} ${item.notionTicketId ?? ""} ${item.whatsappMessageRef ?? ""}`.toLowerCase();
           if (!haystack.includes(searchLower)) return false;
         }
         return true;

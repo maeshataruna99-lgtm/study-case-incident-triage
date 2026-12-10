@@ -62,6 +62,13 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
+  function handleSearchChange(value: string) {
+    setSearchQuery(value);
+    if (value.trim().length > 0 && activeTab === "overview") {
+      setActiveTab("feed");
+    }
+  }
+
   const loadMetrics = useCallback(async () => {
     try {
       const metricsData = await incidentApi.getMetrics();
@@ -224,9 +231,18 @@ export function App() {
           <input
             ref={searchInputRef}
             type="search"
-            placeholder="Cari message ID, nama pelanggan, atau keluhan"
+            placeholder="Cari message ID, nama, nomor HP, kategori, atau keluhan"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                setDebouncedSearch(searchQuery);
+                setPage(1);
+                if (activeTab === "overview" && searchQuery.trim().length > 0) {
+                  setActiveTab("feed");
+                }
+              }
+            }}
           />
           <span className="keycap">/</span>
         </label>
@@ -397,6 +413,26 @@ export function App() {
               <span>{notice}</span>
               <button type="button" className="btn btn-sm" onClick={() => setNotice(null)}>
                 Tutup
+              </button>
+            </div>
+          )}
+
+          {debouncedSearch.trim().length > 0 && (
+            <div className="banner" role="status">
+              <span>
+                Menampilkan <strong>{totalCount}</strong> hasil pencarian untuk{" "}
+                <strong>"{debouncedSearch.trim()}"</strong>
+              </span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => {
+                  setSearchQuery("");
+                  setDebouncedSearch("");
+                  setPage(1);
+                }}
+              >
+                Hapus pencarian
               </button>
             </div>
           )}
