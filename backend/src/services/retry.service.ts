@@ -30,15 +30,53 @@ export interface RetryOutcome<T> {
   attempts: number;
 }
 
+const TRANSIENT_NETWORK_CODES = new Set([
+  "ETIMEDOUT",
+  "ECONNRESET",
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "UND_ERR_CONNECT_TIMEOUT",
+]);
+
+/**
+ * Klasifikasi eksplisit apakah suatu error bersifat sementara (transient) dan layak di-retry.
+ * Hanya mengizinkan retry untuk HTTP 408/429/5xx atau kegagalan jaringan/timeout;
+ * menolak retry untuk error permanen (HTTP 400/401/403/404, validasi, atau bug konfigurasi).
+ */
+export function isRetryableError(err: unknown): boolean {
+  if (err instanceof ExternalApiError) {
+    if (!err.retryable) {
+      return false;
+    }
+    return err.statusCode === 429 || err.statusCode === 408 || err.statusCode >= 500;
+  }
+
+  if (err instanceof Error) {
+    if (err.name === "AbortError" || err.name === "TimeoutError") {
+      return true;
+    }
+    const code = (err as NodeJS.ErrnoException).code;
+    if (typeof code === "string" && TRANSIENT_NETWORK_CODES.has(code)) {
+      return true;
+    }
+    if (/timeout|timed out|socket hang up/i.test(err.message)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 /**
  * Eksekutor retry berbasis OOP dengan strategi exponential backoff
- * khusus untuk kegagalan transient (HTTP 429, 5xx, atau timeout).
+ * khusus untuk kegagalan transient (HTTP 408, 429, 5xx, atau network timeout).
  */
 export class RetryExecutor {
   constructor(private readonly options: RetryOptions) {}
 
   /**
-   * Menjalankan operasi async hingga berhasil atau mencapai batas `maxAttempts`.
+   * Menjalankan operasi async hingga berhasil, menemui error permanen, atau mencapai `maxAttempts`.
    */
   async execute<T>(operation: (attempt: number) => Promise<T>): Promise<RetryOutcome<T>> {
     let lastError = "Unknown external integration error";
@@ -54,9 +92,9 @@ export class RetryExecutor {
         };
       } catch (err) {
         lastError = err instanceof Error ? err.message : String(err);
-        const isRetryable = err instanceof ExternalApiError ? err.retryable : true;
+        const shouldRetry = isRetryableError(err);
 
-        if (!isRetryable || attempt >= this.options.maxAttempts) {
+        if (!shouldRetry || attempt >= this.options.maxAttempts) {
           return {
             success: false,
             data: null,

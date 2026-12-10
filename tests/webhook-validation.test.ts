@@ -124,4 +124,42 @@ describe("Webhook Validation & Idempotency", () => {
     expect(updated.body.data.category).toBe("Billing");
     expect(updated.body.data.is_category_overridden).toBe(true);
   });
+
+  it("menangani race condition saat 2 request message_id identik masuk bersamaan tanpa error 500 atau duplikasi eskalasi", async () => {
+    const { app, repository, notionSpy, whatsappSpy, aiSpy } = setupTestApp();
+
+    // Tunda analisis AI 30ms agar kedua request paralel sama-sama lolos cek findByMessageId awal
+    const realAnalyzer = new AiTriageService({
+      provider: "mock",
+      apiKey: "",
+      model: "mock",
+      timeoutMs: 1000,
+    });
+    aiSpy.mockImplementation(async (text, name, imageUrl) => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      return realAnalyzer.analyze(text, name, imageUrl);
+    });
+
+    const payload = {
+      message_id: "MSG-RACE-CONCURRENT-01",
+      sender_phone: "+6281234567890",
+      customer_name: "Budi Santoso",
+      message_text: "Aplikasi selalu force close saat saya klik tombol bayar!",
+      timestamp: "2026-11-30T10:00:00Z",
+    };
+
+    const [resA, resB] = await Promise.all([
+      request(app).post("/api/webhooks/incoming-message").send(payload),
+      request(app).post("/api/webhooks/incoming-message").send(payload),
+    ]);
+
+    const statuses = [resA.status, resB.status].sort((a, b) => a - b);
+    expect(statuses).toEqual([200, 201]);
+    expect(resA.body.data.id).toBe(resB.body.data.id);
+
+    const allRecords = await repository.findAll();
+    expect(allRecords).toHaveLength(1);
+    expect(notionSpy).toHaveBeenCalledTimes(1);
+    expect(whatsappSpy).toHaveBeenCalledTimes(1);
+  });
 });

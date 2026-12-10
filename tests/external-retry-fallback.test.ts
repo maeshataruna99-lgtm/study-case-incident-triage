@@ -6,7 +6,11 @@ import {
   NotionSyncService,
   WhatsAppReplyService,
 } from "../backend/src/services/integrations.service";
-import { RetryExecutor } from "../backend/src/services/retry.service";
+import {
+  ExternalApiError,
+  RetryExecutor,
+  isRetryableError,
+} from "../backend/src/services/retry.service";
 
 /**
  * Pengujian skenario error handling, exponential backoff retry, dan manual re-trigger
@@ -85,5 +89,39 @@ describe("External Integration Retry & Fallback", () => {
     expect(idempotentRetry.status).toBe(200);
     expect(notionSpy).toHaveBeenCalledTimes(callsBefore);
     expect(whatsappSpy).toHaveBeenCalledTimes(waCallsBefore);
+  });
+
+  it("tidak mengulang (no-retry) untuk error permanen seperti HTTP 400, 401, atau error konfigurasi", async () => {
+    const executor = new RetryExecutor({ maxAttempts: 3, baseDelayMs: 5 });
+
+    const badRequestOp = jest.fn(async () => {
+      throw new ExternalApiError("HTTP 400: Invalid payload", 400, false);
+    });
+    const unauthorizedOp = jest.fn(async () => {
+      throw new ExternalApiError("HTTP 401: Unauthorized", 401, true);
+    });
+    const configErrorOp = jest.fn(async () => {
+      throw new Error("Invalid Notion database ID configuration");
+    });
+
+    const res400 = await executor.execute(badRequestOp);
+    const res401 = await executor.execute(unauthorizedOp);
+    const resConfig = await executor.execute(configErrorOp);
+
+    expect(res400.success).toBe(false);
+    expect(res400.attempts).toBe(1);
+    expect(badRequestOp).toHaveBeenCalledTimes(1);
+
+    expect(res401.success).toBe(false);
+    expect(res401.attempts).toBe(1);
+    expect(unauthorizedOp).toHaveBeenCalledTimes(1);
+
+    expect(resConfig.success).toBe(false);
+    expect(resConfig.attempts).toBe(1);
+    expect(configErrorOp).toHaveBeenCalledTimes(1);
+
+    expect(isRetryableError(new ExternalApiError("Rate limit", 429, true))).toBe(true);
+    expect(isRetryableError(new ExternalApiError("Bad gateway", 502, true))).toBe(true);
+    expect(isRetryableError(new ExternalApiError("Forbidden", 403, true))).toBe(false);
   });
 });

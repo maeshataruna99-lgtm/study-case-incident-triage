@@ -350,14 +350,14 @@ export class AiTriageService implements IAiTriageService {
       }
 
       if (this.config.provider === "gemini") {
-        const prompt = this.buildTriagePrompt(messageText, customerName, Boolean(imageUrl));
+        const inlineImage = imageUrl
+          ? await this.resolveGeminiInlineImage(imageUrl, controller.signal)
+          : null;
+        const prompt = this.buildTriagePrompt(messageText, customerName, Boolean(inlineImage));
         const parts: Array<Record<string, unknown>> = [{ text: prompt }];
 
-        if (imageUrl && imageUrl.startsWith("data:image/")) {
-          const match = imageUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
-          if (match) {
-            parts.push({ inline_data: { mime_type: match[1], data: match[2] } });
-          }
+        if (inlineImage) {
+          parts.push({ inline_data: inlineImage });
         }
 
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.config.model)}:generateContent?key=${encodeURIComponent(this.config.apiKey)}`;
@@ -413,6 +413,45 @@ export class AiTriageService implements IAiTriageService {
       return data.choices?.[0]?.message?.content ?? "";
     } finally {
       clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Mengonversi `imageUrl` (baik data URI base64 maupun URL HTTP/HTTPS) menjadi objek
+   * `inline_data` untuk Gemini API (maksimal 5MB). Mengembalikan `null` bila tidak valid/gagal diunduh.
+   */
+  private async resolveGeminiInlineImage(
+    imageUrl: string,
+    signal: AbortSignal,
+  ): Promise<{ mime_type: string; data: string } | null> {
+    if (imageUrl.startsWith("data:image/")) {
+      const match = imageUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+      return match ? { mime_type: match[1], data: match[2] } : null;
+    }
+
+    if (!/^https?:\/\//i.test(imageUrl)) {
+      return null;
+    }
+
+    try {
+      const imgResponse = await fetch(imageUrl, { signal });
+      if (!imgResponse.ok) {
+        return null;
+      }
+      const contentType = imgResponse.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
+      if (!contentType.startsWith("image/")) {
+        return null;
+      }
+      const buffer = Buffer.from(await imgResponse.arrayBuffer());
+      if (buffer.byteLength === 0 || buffer.byteLength > 5 * 1024 * 1024) {
+        return null;
+      }
+      return {
+        mime_type: contentType,
+        data: buffer.toString("base64"),
+      };
+    } catch {
+      return null;
     }
   }
 }

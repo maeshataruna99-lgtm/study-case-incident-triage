@@ -6,9 +6,10 @@ import {
   type IncidentMetricsEntity,
   type UpdateSyncStateInput,
 } from "../entities/incident.entity";
-import type {
-  IIncidentRepository,
-  PaginatedIncidentsResult,
+import {
+  DuplicateMessageIdError,
+  type IIncidentRepository,
+  type PaginatedIncidentsResult,
 } from "../repositories/incident.repository";
 import type { IAiTriageService } from "./ai-triage.service";
 import type {
@@ -57,23 +58,36 @@ export class IncidentService {
     );
     const shouldEscalate = requiresEscalation(triage.urgency);
 
-    const created = await this.repository.create({
-      messageId: dto.message_id,
-      senderPhone: dto.sender_phone,
-      customerName: dto.customer_name,
-      messageText: dto.message_text,
-      imageUrl: dto.image_url ?? null,
-      receivedAt: new Date(dto.timestamp),
-      rawPayload: dto as unknown as Record<string, unknown>,
-      category: triage.category,
-      originalCategory: triage.category,
-      sentiment: triage.sentiment,
-      urgency: triage.urgency,
-      summary: triage.summary,
-      aiProviderUsed: triage.providerUsed,
-      notionSyncStatus: shouldEscalate ? "PENDING" : "SKIPPED",
-      whatsappSyncStatus: shouldEscalate ? "PENDING" : "SKIPPED",
-    });
+    let created: IncidentEntity;
+    try {
+      created = await this.repository.create({
+        messageId: dto.message_id,
+        senderPhone: dto.sender_phone,
+        customerName: dto.customer_name,
+        messageText: dto.message_text,
+        imageUrl: dto.image_url ?? null,
+        receivedAt: new Date(dto.timestamp),
+        rawPayload: dto as unknown as Record<string, unknown>,
+        category: triage.category,
+        originalCategory: triage.category,
+        sentiment: triage.sentiment,
+        urgency: triage.urgency,
+        summary: triage.summary,
+        aiProviderUsed: triage.providerUsed,
+        notionSyncStatus: shouldEscalate ? "PENDING" : "SKIPPED",
+        whatsappSyncStatus: shouldEscalate ? "PENDING" : "SKIPPED",
+      });
+    } catch (err) {
+      // Penanganan race condition (Prisma P2002 / DuplicateMessageIdError):
+      // Jika dua request identik masuk bersamaan, ambil record pemenang dan kembalikan idempotent.
+      if (err instanceof DuplicateMessageIdError) {
+        const concurrentRecord = await this.repository.findByMessageId(dto.message_id);
+        if (concurrentRecord) {
+          return { incident: concurrentRecord, idempotent: true };
+        }
+      }
+      throw err;
+    }
 
     if (!shouldEscalate) {
       return { incident: created, idempotent: false };
@@ -88,29 +102,19 @@ export class IncidentService {
   }
 
   /**
-   * Mengambil daftar insiden dengan filter urgensi, kategori, status sync, pencarian, dan pagination.
+   * Mengambil daftar insiden terpaginasi langsung dari lapisan repository (`skip`/`take`).
    */
   async listIncidents(filter: ListIncidentsQueryDto): Promise<PaginatedIncidentsResult> {
-    const allMatching = await this.repository.findAll({
-      urgency: filter.urgency,
-      category: filter.category,
-      syncStatus: filter.sync_status,
-      search: filter.search,
-    });
-
-    const total = allMatching.length;
-    const limit = filter.limit ?? 10;
-    const totalPages = Math.max(1, Math.ceil(total / limit));
-    const page = Math.min(filter.page ?? 1, totalPages);
-    const start = (page - 1) * limit;
-
-    return {
-      items: allMatching.slice(start, start + limit),
-      total,
-      page,
-      limit,
-      totalPages,
-    };
+    return this.repository.findPaginated(
+      {
+        urgency: filter.urgency,
+        category: filter.category,
+        syncStatus: filter.sync_status,
+        search: filter.search,
+      },
+      filter.page ?? 1,
+      filter.limit ?? 10,
+    );
   }
 
   /**
