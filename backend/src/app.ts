@@ -7,6 +7,10 @@ import { env } from "./config/env";
 import { IncidentController } from "./controllers/incident.controller";
 import { errorHandlerMiddleware } from "./middlewares/error-handler.middleware";
 import {
+  createRateLimitMiddleware,
+  type RateLimitConfig,
+} from "./middlewares/rate-limit.middleware";
+import {
   PrismaIncidentRepository,
   type IIncidentRepository,
 } from "./repositories/incident.repository";
@@ -39,6 +43,7 @@ export interface AppDependencies {
   notionService?: INotionSyncService;
   whatsappService?: IWhatsAppReplyService;
   retryExecutor?: RetryExecutor;
+  rateLimit?: RateLimitConfig;
 }
 
 /**
@@ -136,7 +141,16 @@ export function createApp(deps: AppDependencies = {}): Express {
     }
   });
 
-  app.use("/api", createIncidentRouter(incidentController));
+  const rateLimiter = createRateLimitMiddleware(
+    deps.rateLimit ?? {
+      windowMs: 60_000,
+      maxPerIp: 30,
+      maxPerPhone: 10,
+      enabled: env.NODE_ENV !== "test",
+    },
+  );
+
+  app.use("/api", createIncidentRouter(incidentController, rateLimiter));
   app.use(errorHandlerMiddleware);
 
   return app;

@@ -65,10 +65,11 @@ Webhook (WhatsApp / Client / Simulator UI)
 │   ├── src/                     # api, components, styles, types
 │   ├── nginx.conf               # Konfigurasi SPA Nginx
 │   └── Dockerfile               # Multi-stage build React -> Nginx
-├── tests/                       # 3 Automated Test Suites (13 Test Cases)
+├── tests/                       # 4 Automated Test Suites (16 Test Cases)
 │   ├── webhook-validation.test.ts
 │   ├── ai-triage-parser.test.ts
-│   └── external-retry-fallback.test.ts
+│   ├── external-retry-fallback.test.ts
+│   └── security-hardening.test.ts
 ├── scripts/run-turbo.mjs        # Wrapper agar `npm start dev` menjalankan seluruh workspace
 ├── docker-compose.yml           # Orkestrasi PostgreSQL + Backend + Frontend siap pakai
 ├── turbo.json                   # Pipeline Turborepo (dev, build, test)
@@ -185,7 +186,7 @@ curl -X POST http://localhost:4000/api/webhooks/incoming-message \
 ## ✅ Pengujian, Linting & Build
 
 ```bash
-# 1. Jalankan seluruh automated tests (3 suite, 13 test cases)
+# 1. Jalankan seluruh automated tests (4 suite, 16 test cases)
 npm test
 
 # 2. Jalankan ESLint lintas /backend, /frontend, dan /tests

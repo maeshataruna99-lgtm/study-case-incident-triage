@@ -1,3 +1,5 @@
+import { redactSecrets } from "../utils/security.util";
+
 /**
  * Error khusus kegagalan API eksternal yang membawa kode status HTTP dan flag retryable.
  */
@@ -111,7 +113,7 @@ export class RetryExecutor {
           attempts: attempt,
         };
       } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
+        lastError = redactSecrets(err instanceof Error ? err.message : String(err));
         const shouldRetry = isRetryableError(err);
 
         if (!shouldRetry || attempt >= this.options.maxAttempts) {

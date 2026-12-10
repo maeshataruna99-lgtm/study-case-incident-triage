@@ -33,6 +33,7 @@ export const incomingWebhookSchema = z.object({
   image_url: z
     .string()
     .trim()
+    .max(2_800_000, "Ukuran lampiran image_url maksimal 2MB")
     .refine(
       (value) =>
         /^https?:\/\/.+/i.test(value) ||
