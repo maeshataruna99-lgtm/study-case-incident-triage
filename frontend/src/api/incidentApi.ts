@@ -1,0 +1,96 @@
+import type {
+  IncidentCategory,
+  IncidentItem,
+  IncidentMetrics,
+  IncidentUrgency,
+  SimulateWebhookPayload,
+} from "../types/incident";
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:4000").replace(
+  /\/$/,
+  "",
+);
+
+/**
+ * Helper pemanggilan HTTP JSON terpusat dengan ekstraksi pesan error backend.
+ */
+async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+  });
+
+  const payload = (await response.json().catch(() => ({}))) as {
+    message?: string;
+    data?: unknown;
+  };
+
+  if (!response.ok) {
+    throw new Error(payload.message || `Permintaan gagal dengan status HTTP ${response.status}`);
+  }
+
+  return payload as T;
+}
+
+/**
+ * Klien API terpusat untuk seluruh aksi dashboard operasional terhadap backend.
+ */
+export const incidentApi = {
+  /** Mengambil daftar insiden dengan filter urgensi, kategori, dan kata kunci opsional. */
+  async listIncidents(params?: {
+    urgency?: IncidentUrgency;
+    category?: IncidentCategory;
+    search?: string;
+  }): Promise<IncidentItem[]> {
+    const query = new URLSearchParams();
+    if (params?.urgency) query.set("urgency", params.urgency);
+    if (params?.category) query.set("category", params.category);
+    if (params?.search?.trim()) query.set("search", params.search.trim());
+    const qs = query.toString() ? `?${query.toString()}` : "";
+    const result = await requestJson<{ data: IncidentItem[] }>(`/api/incidents${qs}`);
+    return result.data;
+  },
+
+  /** Mengambil ringkasan metrik total pesan, distribusi kategori, dan tiket prioritas tinggi. */
+  async getMetrics(): Promise<IncidentMetrics> {
+    const result = await requestJson<{ data: IncidentMetrics }>("/api/incidents/metrics");
+    return result.data;
+  },
+
+  /** Mengubah kategori insiden secara manual oleh operator. */
+  async overrideCategory(id: string, category: IncidentCategory): Promise<IncidentItem> {
+    const result = await requestJson<{ data: IncidentItem }>(`/api/incidents/${id}/category`, {
+      method: "PATCH",
+      body: JSON.stringify({ category }),
+    });
+    return result.data;
+  },
+
+  /** Memicu ulang sinkronisasi Notion dan/atau WhatsApp untuk insiden tertentu. */
+  async retrySync(
+    id: string,
+    target: "notion" | "whatsapp" | "all" = "all",
+  ): Promise<IncidentItem> {
+    const result = await requestJson<{ data: IncidentItem }>(`/api/incidents/${id}/retry-sync`, {
+      method: "POST",
+      body: JSON.stringify({ target }),
+    });
+    return result.data;
+  },
+
+  /** Mengirim payload webhook simulasi dari dashboard untuk pengujian cepat. */
+  async sendWebhook(
+    payload: SimulateWebhookPayload,
+  ): Promise<{ idempotent: boolean; message: string; data: IncidentItem }> {
+    return requestJson<{ idempotent: boolean; message: string; data: IncidentItem }>(
+      "/api/webhooks/incoming-message",
+      {
+        method: "POST",
+        body: JSON.stringify(payload),
+      },
+    );
+  },
+};
