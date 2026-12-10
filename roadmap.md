@@ -27,3 +27,8 @@ Daftar tugas bertahap untuk **Smart Customer Feedback & Incident Triage System**
 - [x] **6.1** Tambahkan `Dockerfile` (backend & frontend) dan `docker-compose.yml` — `chore(docker): add multi-service dockerfiles and docker-compose`
 - [x] **6.2** Tulis analisis code review & regresi Laravel di `REVIEW_NOTES.md` — `docs: add laravel code review and regression analysis notes`
 - [x] **6.3** Tulis dokumentasi lengkap di `README.md` dan `AI_USAGE.md` — `docs: add project readme and ai usage documentation`
+
+## Fase 7 — Turborepo Monorepo, DeepSeek Multimodal & Perapihan Env
+- [x] **7.1** Konfigurasi Turborepo monorepo (`npm start dev` / `npm run dev`) & orkestrasi Docker langsung jalan tanpa command tambahan — `chore(monorepo): configure turborepo workspaces and zero-step docker orchestration`
+- [ ] **7.2** Tambahkan integrasi DeepSeek API (`https://api.deepseek.com`) dengan dukungan multimodal image pada backend & schema — `feat(backend): add deepseek multimodal image support to ai triage`
+- [ ] **7.3** Tambahkan dukungan gambar multimodal di dashboard, automated test DeepSeek, perapihan `.env.example`, dan update `README.md` — `feat(frontend): add multimodal image input, deepseek tests, and clean env example`

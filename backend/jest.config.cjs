@@ -1,12 +1,14 @@
 const path = require("node:path");
 
+const rootDir = path.resolve(__dirname, "..");
+
 /**
  * Konfigurasi Jest untuk menjalankan automated tests di folder /tests
- * terhadap modul backend TypeScript.
+ * terhadap modul backend TypeScript pada Turborepo monorepo.
  */
 module.exports = {
   testEnvironment: "node",
-  rootDir: "..",
+  rootDir,
   roots: ["<rootDir>/tests"],
   testMatch: ["**/*.test.ts"],
   moduleDirectories: ["node_modules", path.resolve(__dirname, "node_modules")],
@@ -22,14 +24,19 @@ module.exports = {
           esModuleInterop: true,
           strict: true,
           skipLibCheck: true,
-          baseUrl: path.resolve(__dirname, ".."),
+          baseUrl: rootDir,
           paths: {
             "*": [
+              path.resolve(rootDir, "node_modules/*"),
+              path.resolve(rootDir, "node_modules/@types/*"),
               path.resolve(__dirname, "node_modules/*"),
               path.resolve(__dirname, "node_modules/@types/*"),
             ],
           },
-          typeRoots: [path.resolve(__dirname, "node_modules/@types")],
+          typeRoots: [
+            path.resolve(rootDir, "node_modules/@types"),
+            path.resolve(__dirname, "node_modules/@types"),
+          ],
         },
       },
     ],

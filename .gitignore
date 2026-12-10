@@ -9,6 +9,7 @@ backend/dist/
 frontend/dist/
 coverage/
 *.tsbuildinfo
+.turbo/
 
 # Environment
 .env
