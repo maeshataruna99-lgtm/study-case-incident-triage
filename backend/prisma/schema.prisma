@@ -16,6 +16,7 @@ model Incident {
   senderPhone         String   @map("sender_phone")
   customerName        String   @map("customer_name")
   messageText         String   @map("message_text")
+  imageUrl            String?  @map("image_url")
   receivedAt          DateTime @map("received_at")
   rawPayload          Json     @map("raw_payload")
 

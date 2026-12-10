@@ -30,6 +30,18 @@ export const incomingWebhookSchema = z.object({
     .trim()
     .min(1, "message_text tidak boleh kosong")
     .max(4000, "message_text maksimal 4000 karakter"),
+  image_url: z
+    .string()
+    .trim()
+    .refine(
+      (value) =>
+        /^https?:\/\/.+/i.test(value) ||
+        /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(value),
+      {
+        message: "image_url harus berupa URL http(s) valid atau data URI image base64",
+      },
+    )
+    .optional(),
   timestamp: z
     .string({ required_error: "timestamp wajib diisi" })
     .refine((value) => !Number.isNaN(Date.parse(value)), {
@@ -95,6 +107,7 @@ export interface IncidentResponseDto {
   sender_phone: string;
   customer_name: string;
   message_text: string;
+  image_url: string | null;
   timestamp: string;
   category: string;
   original_category: string;
@@ -131,6 +144,7 @@ export function toIncidentResponseDto(entity: IncidentEntity): IncidentResponseD
     sender_phone: entity.senderPhone,
     customer_name: entity.customerName,
     message_text: entity.messageText,
+    image_url: entity.imageUrl,
     timestamp: entity.receivedAt.toISOString(),
     category: entity.category,
     original_category: entity.originalCategory,

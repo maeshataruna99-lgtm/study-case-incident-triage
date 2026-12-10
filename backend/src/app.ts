@@ -46,13 +46,15 @@ export function createApp(deps: AppDependencies = {}): Express {
   app.use(express.json({ limit: "1mb" }));
 
   const repository = deps.repository ?? new PrismaIncidentRepository(prisma);
+  const isDeepSeek = env.AI_PROVIDER === "deepseek";
   const aiTriageService =
     deps.aiTriageService ??
     new AiTriageService({
       provider: env.AI_PROVIDER,
-      apiKey: env.AI_API_KEY,
-      model: env.AI_MODEL,
+      apiKey: isDeepSeek ? env.DEEPSEEK_API_KEY || env.AI_API_KEY : env.AI_API_KEY,
+      model: isDeepSeek ? env.DEEPSEEK_MODEL : env.AI_MODEL,
       timeoutMs: env.AI_TIMEOUT_MS,
+      deepseekBaseUrl: env.DEEPSEEK_BASE_URL,
     });
   const notionService = deps.notionService ?? new NotionSyncService(env.NOTION_MOCK_FAIL_RATE);
   const whatsappService =

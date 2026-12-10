@@ -7,20 +7,46 @@ import type {
 } from "../entities/incident.entity";
 
 /**
- * Konfigurasi opsi untuk layanan AI Triage.
+ * Konfigurasi opsi untuk layanan AI Triage (termasuk DeepSeek multimodal).
  */
 export interface AiTriageConfig {
-  provider: "mock" | "openai" | "gemini" | "openrouter";
+  provider: "mock" | "deepseek" | "openai" | "gemini" | "openrouter";
   apiKey: string;
   model: string;
   timeoutMs: number;
+  deepseekBaseUrl?: string;
+}
+
+/**
+ * Bagian konten multimodal bergaya OpenAI/DeepSeek Chat Completions API.
+ */
+export type MultimodalContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
+
+/**
+ * Struktur payload request ke endpoint DeepSeek Chat Completions (`/chat/completions`).
+ */
+export interface DeepSeekChatRequest {
+  model: string;
+  temperature: number;
+  stream: boolean;
+  response_format: { type: "json_object" };
+  messages: Array<{
+    role: "system" | "user";
+    content: string | MultimodalContentPart[];
+  }>;
 }
 
 /**
  * Kontrak layanan analisis NLP / AI Triage agar mudah disubstitusi saat pengujian.
  */
 export interface IAiTriageService {
-  analyze(messageText: string, customerName: string): Promise<AiTriageResult>;
+  analyze(
+    messageText: string,
+    customerName: string,
+    imageUrl?: string | null,
+  ): Promise<AiTriageResult>;
 }
 
 /**
@@ -52,30 +78,72 @@ function extractJsonObject(rawText: string): string | null {
 }
 
 /**
- * Layanan AI Triage berbasis OOP yang menggabungkan pemanggilan LLM (OpenAI/Gemini/OpenRouter)
- * dengan parser JSON aman serta structured mock fallback agar pipeline tidak pernah crash.
+ * Layanan AI Triage berbasis OOP yang mendukung DeepSeek (termasuk input gambar multimodal),
+ * OpenAI, Gemini, OpenRouter, serta parser JSON aman dan structured mock fallback.
  */
 export class AiTriageService implements IAiTriageService {
   constructor(private readonly config: AiTriageConfig) {}
 
   /**
-   * Menganalisis teks pesan pelanggan dan mengembalikan klasifikasi terstruktur.
+   * Menganalisis teks pesan pelanggan (dan gambar opsional) menjadi klasifikasi terstruktur.
    */
-  async analyze(messageText: string, customerName: string): Promise<AiTriageResult> {
+  async analyze(
+    messageText: string,
+    customerName: string,
+    imageUrl?: string | null,
+  ): Promise<AiTriageResult> {
     if (this.config.provider === "mock" || !this.config.apiKey.trim()) {
-      return this.analyzeWithHeuristicMock(messageText, customerName, "mock");
+      return this.analyzeWithHeuristicMock(messageText, customerName, "mock", imageUrl);
     }
 
     try {
-      const rawResponse = await this.callExternalLlm(messageText, customerName);
-      return this.parseAiResponse(rawResponse, messageText, customerName, this.config.provider);
+      const rawResponse = await this.callExternalLlm(messageText, customerName, imageUrl);
+      const label = imageUrl ? `${this.config.provider}:multimodal` : this.config.provider;
+      return this.parseAiResponse(rawResponse, messageText, customerName, label);
     } catch {
       return this.analyzeWithHeuristicMock(
         messageText,
         customerName,
         `${this.config.provider}:fallback-mock`,
+        imageUrl,
       );
     }
+  }
+
+  /**
+   * Menyusun payload Chat Completions untuk DeepSeek (`https://api.deepseek.com/chat/completions`).
+   * Jika `imageUrl` disertakan (URL http/https atau data URI base64), konten dikirim sebagai array multimodal.
+   */
+  buildDeepSeekPayload(
+    messageText: string,
+    customerName: string,
+    imageUrl?: string | null,
+  ): DeepSeekChatRequest {
+    const prompt = this.buildTriagePrompt(messageText, customerName, Boolean(imageUrl));
+    const userContent: string | MultimodalContentPart[] = imageUrl
+      ? [
+          { type: "text", text: prompt },
+          { type: "image_url", image_url: { url: imageUrl } },
+        ]
+      : prompt;
+
+    return {
+      model: this.config.model || "deepseek-flash",
+      temperature: 0,
+      stream: false,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content:
+            "Anda adalah sistem AI Incident Triage. Kembalikan hanya JSON valid sesuai skema tanpa teks tambahan.",
+        },
+        {
+          role: "user",
+          content: userContent,
+        },
+      ],
+    };
   }
 
   /**
@@ -126,13 +194,34 @@ export class AiTriageService implements IAiTriageService {
   }
 
   /**
-   * Analyzer deterministik berbasis kata kunci (bahasa Indonesia & Inggris)
-   * yang berperan sebagai structured mock dan fallback aman.
+   * Menyusun prompt terstruktur agar seluruh provider LLM menghasilkan format JSON seragam.
+   */
+  private buildTriagePrompt(
+    messageText: string,
+    customerName: string,
+    hasImage: boolean,
+  ): string {
+    return [
+      "Analisis keluhan/masukan pelanggan berikut dan kembalikan HANYA objek JSON valid tanpa penjelasan tambahan.",
+      'Format wajib: {"category": "Bug/Technical Issue"|"Billing"|"Feature Request"|"General Inquiry", "sentiment": "Positive"|"Neutral"|"Negative", "urgency": "Low"|"Medium"|"High"|"Critical", "summary": "ringkasan actionable maksimal 2 kalimat"}',
+      hasImage
+        ? "Lampiran gambar/screenshot tersedia. Gunakan informasi visual dari gambar untuk memperkuat diagnosis error atau bukti transaksi."
+        : "",
+      `Pelanggan: ${customerName}`,
+      `Pesan: ${messageText}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
+  }
+
+  /**
+   * Analyzer deterministik berbasis kata kunci yang berperan sebagai structured mock dan fallback aman.
    */
   private analyzeWithHeuristicMock(
     messageText: string,
     customerName: string,
     providerUsed: string,
+    imageUrl?: string | null,
   ): AiTriageResult {
     const text = messageText.toLowerCase();
 
@@ -189,11 +278,12 @@ export class AiTriageService implements IAiTriageService {
       urgency = "Medium";
     }
 
+    const imageNote = imageUrl ? " Lampiran screenshot tersedia untuk verifikasi visual." : "";
     const summaryByCategory: Record<IncidentCategory, string> = {
-      "Bug/Technical Issue": `${customerName} melaporkan kendala teknis: "${messageText.slice(0, 90)}". Segera reproduksi bug dan tindak lanjuti ke tim engineering.`,
-      Billing: `${customerName} melaporkan isu penagihan atau transaksi. Verifikasi mutasi pembayaran dan konfirmasi status penyelesaian ke pelanggan.`,
-      "Feature Request": `${customerName} mengajukan usulan pengembangan fitur baru. Catat kebutuhan ini ke backlog produk untuk evaluasi prioritas.`,
-      "General Inquiry": `${customerName} menyampaikan pertanyaan umum terkait layanan. Berikan jawaban informatif sesuai panduan operasional.`,
+      "Bug/Technical Issue": `${customerName} melaporkan kendala teknis: "${messageText.slice(0, 90)}". Segera reproduksi bug dan tindak lanjuti ke tim engineering.${imageNote}`,
+      Billing: `${customerName} melaporkan isu penagihan atau transaksi. Verifikasi mutasi pembayaran dan konfirmasi status penyelesaian ke pelanggan.${imageNote}`,
+      "Feature Request": `${customerName} mengajukan usulan pengembangan fitur baru. Catat kebutuhan ini ke backlog produk untuk evaluasi prioritas.${imageNote}`,
+      "General Inquiry": `${customerName} menyampaikan pertanyaan umum terkait layanan. Berikan jawaban informatif sesuai panduan operasional.${imageNote}`,
     };
 
     return {
@@ -201,33 +291,80 @@ export class AiTriageService implements IAiTriageService {
       sentiment,
       urgency,
       summary: limitToTwoSentences(summaryByCategory[category]),
-      providerUsed,
+      providerUsed: imageUrl && providerUsed === "mock" ? "mock:multimodal" : providerUsed,
     };
   }
 
   /**
-   * Memanggil endpoint LLM eksternal dengan batas timeout ketat menggunakan AbortController.
+   * Memanggil endpoint LLM eksternal (DeepSeek, OpenAI, OpenRouter, atau Gemini)
+   * dengan dukungan multimodal image serta batas timeout ketat menggunakan AbortController.
    */
-  private async callExternalLlm(messageText: string, customerName: string): Promise<string> {
-    const prompt = [
-      "Analisis pesan pelanggan berikut dan kembalikan HANYA objek JSON valid tanpa penjelasan tambahan.",
-      'Format wajib: {"category": "Bug/Technical Issue"|"Billing"|"Feature Request"|"General Inquiry", "sentiment": "Positive"|"Neutral"|"Negative", "urgency": "Low"|"Medium"|"High"|"Critical", "summary": "ringkasan actionable maksimal 2 kalimat"}',
-      `Pelanggan: ${customerName}`,
-      `Pesan: ${messageText}`,
-    ].join("\n");
-
+  private async callExternalLlm(
+    messageText: string,
+    customerName: string,
+    imageUrl?: string | null,
+  ): Promise<string> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
 
     try {
+      if (this.config.provider === "deepseek") {
+        const baseUrl = (this.config.deepseekBaseUrl || "https://api.deepseek.com").replace(
+          /\/$/,
+          "",
+        );
+        const endpoint = `${baseUrl}/chat/completions`;
+        const payload = this.buildDeepSeekPayload(messageText, customerName, imageUrl);
+
+        let response = await fetch(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${this.config.apiKey}`,
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+
+        // Jika endpoint menolak part gambar (HTTP 400), otomatis fallback ke prompt teks DeepSeek
+        if (!response.ok && response.status === 400 && imageUrl) {
+          const textOnlyPayload = this.buildDeepSeekPayload(messageText, customerName, null);
+          response = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${this.config.apiKey}`,
+            },
+            body: JSON.stringify(textOnlyPayload),
+            signal: controller.signal,
+          });
+        }
+
+        if (!response.ok) {
+          throw new Error(`DeepSeek HTTP ${response.status}`);
+        }
+        const data = (await response.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+        return data.choices?.[0]?.message?.content ?? "";
+      }
+
       if (this.config.provider === "gemini") {
+        const prompt = this.buildTriagePrompt(messageText, customerName, Boolean(imageUrl));
+        const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+
+        if (imageUrl && imageUrl.startsWith("data:image/")) {
+          const match = imageUrl.match(/^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/);
+          if (match) {
+            parts.push({ inline_data: { mime_type: match[1], data: match[2] } });
+          }
+        }
+
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.config.model)}:generateContent?key=${encodeURIComponent(this.config.apiKey)}`;
         const response = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-          }),
+          body: JSON.stringify({ contents: [{ parts }] }),
           signal: controller.signal,
         });
 
@@ -245,6 +382,14 @@ export class AiTriageService implements IAiTriageService {
           ? "https://openrouter.ai/api/v1/chat/completions"
           : "https://api.openai.com/v1/chat/completions";
 
+      const prompt = this.buildTriagePrompt(messageText, customerName, Boolean(imageUrl));
+      const userContent: string | MultimodalContentPart[] = imageUrl
+        ? [
+            { type: "text", text: prompt },
+            { type: "image_url", image_url: { url: imageUrl } },
+          ]
+        : prompt;
+
       const response = await fetch(endpoint, {
         method: "POST",
         headers: {
@@ -254,7 +399,7 @@ export class AiTriageService implements IAiTriageService {
         body: JSON.stringify({
           model: this.config.model,
           temperature: 0,
-          messages: [{ role: "user", content: prompt }],
+          messages: [{ role: "user", content: userContent }],
         }),
         signal: controller.signal,
       });

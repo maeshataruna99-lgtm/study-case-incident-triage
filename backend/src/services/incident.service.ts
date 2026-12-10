@@ -47,7 +47,11 @@ export class IncidentService {
       return { incident: existing, idempotent: true };
     }
 
-    const triage = await this.aiTriageService.analyze(dto.message_text, dto.customer_name);
+    const triage = await this.aiTriageService.analyze(
+      dto.message_text,
+      dto.customer_name,
+      dto.image_url,
+    );
     const shouldEscalate = requiresEscalation(triage.urgency);
 
     const created = await this.repository.create({
@@ -55,6 +59,7 @@ export class IncidentService {
       senderPhone: dto.sender_phone,
       customerName: dto.customer_name,
       messageText: dto.message_text,
+      imageUrl: dto.image_url ?? null,
       receivedAt: new Date(dto.timestamp),
       rawPayload: dto as unknown as Record<string, unknown>,
       category: triage.category,

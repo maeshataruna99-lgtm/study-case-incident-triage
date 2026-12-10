@@ -3,7 +3,7 @@ import { z } from "zod";
 
 /**
  * Skema validasi variabel environment backend.
- * Memastikan nilai konfigurasi aman dan memiliki default lokal yang terukur.
+ * Mendukung provider AI: mock, deepseek (multimodal), openai, gemini, dan openrouter.
  */
 const envSchema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
@@ -12,10 +12,13 @@ const envSchema = z.object({
   DATABASE_URL: z
     .string()
     .default("postgresql://triage_user:triage_secret@localhost:5432/incident_triage?schema=public"),
-  AI_PROVIDER: z.enum(["mock", "openai", "gemini", "openrouter"]).default("mock"),
+  AI_PROVIDER: z.enum(["mock", "deepseek", "openai", "gemini", "openrouter"]).default("mock"),
   AI_API_KEY: z.string().optional().default(""),
-  AI_MODEL: z.string().default("gpt-4o-mini"),
-  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(8000),
+  AI_MODEL: z.string().default("deepseek-flash"),
+  AI_TIMEOUT_MS: z.coerce.number().int().positive().default(12000),
+  DEEPSEEK_API_KEY: z.string().optional().default(""),
+  DEEPSEEK_BASE_URL: z.string().url().default("https://api.deepseek.com"),
+  DEEPSEEK_MODEL: z.string().default("deepseek-flash"),
   EXTERNAL_RETRY_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(5).default(3),
   EXTERNAL_RETRY_BASE_DELAY_MS: z.coerce.number().int().min(10).max(5000).default(200),
   NOTION_MOCK_FAIL_RATE: z.coerce.number().min(0).max(1).default(0),

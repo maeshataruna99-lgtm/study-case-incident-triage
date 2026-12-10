@@ -51,6 +51,7 @@ export interface IncidentEntity {
   senderPhone: string;
   customerName: string;
   messageText: string;
+  imageUrl: string | null;
   receivedAt: Date;
   rawPayload: Record<string, unknown>;
   category: IncidentCategory;
@@ -80,6 +81,7 @@ export interface CreateIncidentInput {
   senderPhone: string;
   customerName: string;
   messageText: string;
+  imageUrl?: string | null;
   receivedAt: Date;
   rawPayload: Record<string, unknown>;
   category: IncidentCategory;
