@@ -6,15 +6,77 @@ import type {
   IncidentUrgency,
 } from "../entities/incident.entity";
 
+export type AiProviderName = "deepseek" | "openai" | "gemini" | "openrouter" | "mock";
+
+/**
+ * Deskripsi satu opsi model AI yang tersedia untuk dipilih pada dashboard.
+ */
+export interface AiModelOption {
+  id: string;
+  provider: AiProviderName;
+  model: string;
+  label: string;
+  multimodal: boolean;
+}
+
+/**
+ * Daftar model AI yang tersedia (default utama: DeepSeek).
+ */
+export const AVAILABLE_AI_MODELS: AiModelOption[] = [
+  {
+    id: "deepseek:deepseek-flash",
+    provider: "deepseek",
+    model: "deepseek-flash",
+    label: "DeepSeek · deepseek-flash (Multimodal)",
+    multimodal: true,
+  },
+  {
+    id: "deepseek:deepseek-v4-pro",
+    provider: "deepseek",
+    model: "deepseek-v4-pro",
+    label: "DeepSeek · deepseek-v4-pro",
+    multimodal: true,
+  },
+  {
+    id: "openai:gpt-4o-mini",
+    provider: "openai",
+    model: "gpt-4o-mini",
+    label: "OpenAI · gpt-4o-mini",
+    multimodal: true,
+  },
+  {
+    id: "gemini:gemini-2.5-flash",
+    provider: "gemini",
+    model: "gemini-2.5-flash",
+    label: "Gemini · gemini-2.5-flash",
+    multimodal: true,
+  },
+  {
+    id: "openrouter:openai/gpt-4o-mini",
+    provider: "openrouter",
+    model: "openai/gpt-4o-mini",
+    label: "OpenRouter · gpt-4o-mini",
+    multimodal: true,
+  },
+  {
+    id: "mock:structured-mock",
+    provider: "mock",
+    model: "structured-mock",
+    label: "Local Mock · structured-mock",
+    multimodal: true,
+  },
+];
+
 /**
  * Konfigurasi opsi untuk layanan AI Triage (termasuk DeepSeek multimodal).
  */
 export interface AiTriageConfig {
-  provider: "mock" | "deepseek" | "openai" | "gemini" | "openrouter";
+  provider: AiProviderName;
   apiKey: string;
   model: string;
   timeoutMs: number;
   deepseekBaseUrl?: string;
+  providerKeys?: Partial<Record<AiProviderName, string>>;
 }
 
 /**
@@ -82,7 +144,52 @@ function extractJsonObject(rawText: string): string | null {
  * OpenAI, Gemini, OpenRouter, serta parser JSON aman dan structured mock fallback.
  */
 export class AiTriageService implements IAiTriageService {
-  constructor(private readonly config: AiTriageConfig) {}
+  private activeProvider: AiProviderName;
+  private activeModel: string;
+
+  constructor(private readonly config: AiTriageConfig) {
+    this.activeProvider = config.provider;
+    this.activeModel = config.model;
+  }
+
+  /**
+   * Mengembalikan provider dan model AI yang sedang aktif saat ini.
+   */
+  getActiveConfig(): {
+    provider: AiProviderName;
+    model: string;
+    hasApiKey: boolean;
+    availableModels: AiModelOption[];
+  } {
+    return {
+      provider: this.activeProvider,
+      model: this.activeModel,
+      hasApiKey: Boolean(this.resolveApiKey(this.activeProvider)),
+      availableModels: AVAILABLE_AI_MODELS,
+    };
+  }
+
+  /**
+   * Mengubah provider dan model AI aktif secara runtime dari dashboard operasional.
+   */
+  setActiveModel(provider: AiProviderName, model: string): {
+    provider: AiProviderName;
+    model: string;
+    hasApiKey: boolean;
+  } {
+    this.activeProvider = provider;
+    this.activeModel = model;
+    return {
+      provider: this.activeProvider,
+      model: this.activeModel,
+      hasApiKey: Boolean(this.resolveApiKey(this.activeProvider)),
+    };
+  }
+
+  private resolveApiKey(provider: AiProviderName): string {
+    if (provider === "mock") return "";
+    return (this.config.providerKeys?.[provider] ?? this.config.apiKey ?? "").trim();
+  }
 
   /**
    * Menganalisis teks pesan pelanggan (dan gambar opsional) menjadi klasifikasi terstruktur.
@@ -92,19 +199,34 @@ export class AiTriageService implements IAiTriageService {
     customerName: string,
     imageUrl?: string | null,
   ): Promise<AiTriageResult> {
-    if (this.config.provider === "mock" || !this.config.apiKey.trim()) {
-      return this.analyzeWithHeuristicMock(messageText, customerName, "mock", imageUrl);
+    const provider = this.activeProvider;
+    const apiKey = this.resolveApiKey(provider);
+
+    if (provider === "mock" || !apiKey) {
+      return this.analyzeWithHeuristicMock(
+        messageText,
+        customerName,
+        provider === "mock" ? "mock" : `${provider}:no-key-fallback`,
+        imageUrl,
+      );
     }
 
     try {
-      const rawResponse = await this.callExternalLlm(messageText, customerName, imageUrl);
-      const label = imageUrl ? `${this.config.provider}:multimodal` : this.config.provider;
+      const rawResponse = await this.callExternalLlm(
+        messageText,
+        customerName,
+        imageUrl,
+        provider,
+        this.activeModel,
+        apiKey,
+      );
+      const label = imageUrl ? `${provider}:multimodal` : provider;
       return this.parseAiResponse(rawResponse, messageText, customerName, label);
     } catch {
       return this.analyzeWithHeuristicMock(
         messageText,
         customerName,
-        `${this.config.provider}:fallback-mock`,
+        `${provider}:fallback-mock`,
         imageUrl,
       );
     }
@@ -128,7 +250,7 @@ export class AiTriageService implements IAiTriageService {
       : prompt;
 
     return {
-      model: this.config.model || "deepseek-flash",
+      model: this.activeModel || "deepseek-flash",
       temperature: 0,
       stream: false,
       response_format: { type: "json_object" },
@@ -302,25 +424,29 @@ export class AiTriageService implements IAiTriageService {
   private async callExternalLlm(
     messageText: string,
     customerName: string,
-    imageUrl?: string | null,
+    imageUrl: string | null | undefined,
+    provider: AiProviderName,
+    model: string,
+    apiKey: string,
   ): Promise<string> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
 
     try {
-      if (this.config.provider === "deepseek") {
+      if (provider === "deepseek") {
         const baseUrl = (this.config.deepseekBaseUrl || "https://api.deepseek.com").replace(
           /\/$/,
           "",
         );
         const endpoint = `${baseUrl}/chat/completions`;
         const payload = this.buildDeepSeekPayload(messageText, customerName, imageUrl);
+        payload.model = model || "deepseek-flash";
 
         let response = await fetch(endpoint, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${this.config.apiKey}`,
+            Authorization: `Bearer ${apiKey}`,
           },
           body: JSON.stringify(payload),
           signal: controller.signal,
@@ -329,11 +455,12 @@ export class AiTriageService implements IAiTriageService {
         // Jika endpoint menolak part gambar (HTTP 400), otomatis fallback ke prompt teks DeepSeek
         if (!response.ok && response.status === 400 && imageUrl) {
           const textOnlyPayload = this.buildDeepSeekPayload(messageText, customerName, null);
+          textOnlyPayload.model = model || "deepseek-flash";
           response = await fetch(endpoint, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",
-              Authorization: `Bearer ${this.config.apiKey}`,
+              Authorization: `Bearer ${apiKey}`,
             },
             body: JSON.stringify(textOnlyPayload),
             signal: controller.signal,
@@ -349,7 +476,7 @@ export class AiTriageService implements IAiTriageService {
         return data.choices?.[0]?.message?.content ?? "";
       }
 
-      if (this.config.provider === "gemini") {
+      if (provider === "gemini") {
         const inlineImage = imageUrl
           ? await this.resolveGeminiInlineImage(imageUrl, controller.signal)
           : null;
@@ -360,7 +487,7 @@ export class AiTriageService implements IAiTriageService {
           parts.push({ inline_data: inlineImage });
         }
 
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.config.model)}:generateContent?key=${encodeURIComponent(this.config.apiKey)}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
         const response = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -378,7 +505,7 @@ export class AiTriageService implements IAiTriageService {
       }
 
       const endpoint =
-        this.config.provider === "openrouter"
+        provider === "openrouter"
           ? "https://openrouter.ai/api/v1/chat/completions"
           : "https://api.openai.com/v1/chat/completions";
 
@@ -394,10 +521,10 @@ export class AiTriageService implements IAiTriageService {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${this.config.apiKey}`,
+          Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          model: this.config.model,
+          model,
           temperature: 0,
           messages: [{ role: "user", content: userContent }],
         }),
@@ -405,7 +532,7 @@ export class AiTriageService implements IAiTriageService {
       });
 
       if (!response.ok) {
-        throw new Error(`${this.config.provider} HTTP ${response.status}`);
+        throw new Error(`${provider} HTTP ${response.status}`);
       }
       const data = (await response.json()) as {
         choices?: Array<{ message?: { content?: string } }>;

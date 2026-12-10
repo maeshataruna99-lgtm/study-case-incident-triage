@@ -12,7 +12,7 @@ const envSchema = z.object({
   DATABASE_URL: z
     .string()
     .default("postgresql://triage_user:triage_secret@localhost:5432/incident_triage?schema=public"),
-  AI_PROVIDER: z.enum(["mock", "deepseek", "openai", "gemini", "openrouter"]).default("mock"),
+  AI_PROVIDER: z.enum(["mock", "deepseek", "openai", "gemini", "openrouter"]).default("deepseek"),
   AI_API_KEY: z.string().optional().default(""),
   AI_MODEL: z.string().default("deepseek-flash"),
   AI_TIMEOUT_MS: z.coerce.number().int().positive().default(12000),

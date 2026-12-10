@@ -1,6 +1,7 @@
 import cors from "cors";
 import express, { type Express } from "express";
 import helmet from "helmet";
+import { z } from "zod";
 import { prisma } from "./config/database";
 import { env } from "./config/env";
 import { IncidentController } from "./controllers/incident.controller";
@@ -10,7 +11,11 @@ import {
   type IIncidentRepository,
 } from "./repositories/incident.repository";
 import { createIncidentRouter } from "./routes/incident.routes";
-import { AiTriageService, type IAiTriageService } from "./services/ai-triage.service";
+import {
+  AVAILABLE_AI_MODELS,
+  AiTriageService,
+  type IAiTriageService,
+} from "./services/ai-triage.service";
 import { IncidentService } from "./services/incident.service";
 import {
   NotionSyncService,
@@ -19,6 +24,11 @@ import {
   type IWhatsAppReplyService,
 } from "./services/integrations.service";
 import { RetryExecutor } from "./services/retry.service";
+
+const selectModelSchema = z.object({
+  provider: z.enum(["deepseek", "openai", "gemini", "openrouter", "mock"]),
+  model: z.string().trim().min(1).max(120),
+});
 
 /**
  * Opsi dependency injection untuk factory aplikasi Express agar mudah diuji.
@@ -43,19 +53,24 @@ export function createApp(deps: AppDependencies = {}): Express {
       origin: env.CORS_ORIGIN.split(",").map((origin) => origin.trim()),
     }),
   );
-  app.use(express.json({ limit: "1mb" }));
+  app.use(express.json({ limit: "6mb" }));
 
   const repository = deps.repository ?? new PrismaIncidentRepository(prisma);
   const isDeepSeek = env.AI_PROVIDER === "deepseek";
-  const aiTriageService =
-    deps.aiTriageService ??
-    new AiTriageService({
-      provider: env.AI_PROVIDER,
-      apiKey: isDeepSeek ? env.DEEPSEEK_API_KEY || env.AI_API_KEY : env.AI_API_KEY,
-      model: isDeepSeek ? env.DEEPSEEK_MODEL : env.AI_MODEL,
-      timeoutMs: env.AI_TIMEOUT_MS,
-      deepseekBaseUrl: env.DEEPSEEK_BASE_URL,
-    });
+  const defaultAiService = new AiTriageService({
+    provider: env.AI_PROVIDER,
+    apiKey: isDeepSeek ? env.DEEPSEEK_API_KEY || env.AI_API_KEY : env.AI_API_KEY,
+    model: isDeepSeek ? env.DEEPSEEK_MODEL : env.AI_MODEL,
+    timeoutMs: env.AI_TIMEOUT_MS,
+    deepseekBaseUrl: env.DEEPSEEK_BASE_URL,
+    providerKeys: {
+      deepseek: env.DEEPSEEK_API_KEY || env.AI_API_KEY,
+      openai: env.AI_API_KEY,
+      gemini: env.AI_API_KEY,
+      openrouter: env.AI_API_KEY,
+    },
+  });
+  const aiTriageService = deps.aiTriageService ?? defaultAiService;
   const notionService = deps.notionService ?? new NotionSyncService(env.NOTION_MOCK_FAIL_RATE);
   const whatsappService =
     deps.whatsappService ?? new WhatsAppReplyService(env.WHATSAPP_MOCK_FAIL_RATE);
@@ -76,12 +91,49 @@ export function createApp(deps: AppDependencies = {}): Express {
   const incidentController = new IncidentController(incidentService);
 
   app.get("/health", (_req, res) => {
+    const active =
+      aiTriageService instanceof AiTriageService
+        ? aiTriageService.getActiveConfig()
+        : { provider: env.AI_PROVIDER, model: env.DEEPSEEK_MODEL };
+
     res.status(200).json({
       status: "ok",
       service: "incident-triage-backend",
-      ai_provider: env.AI_PROVIDER,
+      ai_provider: active.provider,
+      ai_model: active.model,
       timestamp: new Date().toISOString(),
     });
+  });
+
+  app.get("/api/ai/models", (_req, res) => {
+    const active =
+      aiTriageService instanceof AiTriageService
+        ? aiTriageService.getActiveConfig()
+        : {
+            provider: env.AI_PROVIDER,
+            model: env.DEEPSEEK_MODEL,
+            hasApiKey: false,
+            availableModels: AVAILABLE_AI_MODELS,
+          };
+
+    res.status(200).json({ data: active });
+  });
+
+  app.patch("/api/ai/model", (req, res, next) => {
+    try {
+      const { provider, model } = selectModelSchema.parse(req.body);
+      const updated =
+        aiTriageService instanceof AiTriageService
+          ? aiTriageService.setActiveModel(provider, model)
+          : { provider, model, hasApiKey: false };
+
+      res.status(200).json({
+        message: `Model AI aktif diubah ke ${updated.provider} (${updated.model}).`,
+        data: updated,
+      });
+    } catch (error) {
+      next(error);
+    }
   });
 
   app.use("/api", createIncidentRouter(incidentController));

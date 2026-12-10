@@ -198,6 +198,9 @@ export function IncidentTable({
                       <div className="msg-id">{item.message_id}</div>
                       <div className="customer-meta">{item.customer_name}</div>
                       <div className="phone-meta">{item.sender_phone}</div>
+                      <div className="phone-meta" style={{ marginTop: 4 }}>
+                        AI: {item.ai_provider_used}
+                      </div>
                     </td>
 
                     <td>

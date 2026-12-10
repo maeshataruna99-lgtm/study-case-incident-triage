@@ -1,4 +1,6 @@
 import type {
+  AiModelsState,
+  AiProviderName,
   IncidentCategory,
   IncidentItem,
   IncidentMetrics,
@@ -99,5 +101,25 @@ export const incidentApi = {
         body: JSON.stringify(payload),
       },
     );
+  },
+
+  /** Mengambil daftar model AI tersedia beserta model yang sedang aktif (default DeepSeek). */
+  async getAiModels(): Promise<AiModelsState> {
+    const result = await requestJson<{ data: AiModelsState }>("/api/ai/models");
+    return result.data;
+  },
+
+  /** Mengubah provider dan model AI aktif secara runtime dari pojok kanan dashboard. */
+  async selectAiModel(
+    provider: AiProviderName,
+    model: string,
+  ): Promise<{ provider: AiProviderName; model: string; hasApiKey: boolean }> {
+    const result = await requestJson<{
+      data: { provider: AiProviderName; model: string; hasApiKey: boolean };
+    }>("/api/ai/model", {
+      method: "PATCH",
+      body: JSON.stringify({ provider, model }),
+    });
+    return result.data;
   },
 };

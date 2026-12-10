@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  Cpu,
   Layers,
   RefreshCw,
   Search,
@@ -15,6 +16,7 @@ import { WebhookSimulatorModal } from "./components/WebhookSimulatorModal";
 import {
   INCIDENT_CATEGORIES,
   INCIDENT_URGENCIES,
+  type AiModelsState,
   type IncidentCategory,
   type IncidentItem,
   type IncidentMetrics,
@@ -37,6 +39,8 @@ export function App() {
   const [totalPages, setTotalPages] = useState(1);
 
   const [metrics, setMetrics] = useState<IncidentMetrics | null>(null);
+  const [aiModels, setAiModels] = useState<AiModelsState | null>(null);
+  const [switchingModel, setSwitchingModel] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>("overview");
   const [selectedUrgency, setSelectedUrgency] = useState<IncidentUrgency | "ALL">("ALL");
   const [selectedCategory, setSelectedCategory] = useState<IncidentCategory | "ALL">("ALL");
@@ -71,8 +75,12 @@ export function App() {
 
   const loadMetrics = useCallback(async () => {
     try {
-      const metricsData = await incidentApi.getMetrics();
+      const [metricsData, modelsData] = await Promise.all([
+        incidentApi.getMetrics(),
+        incidentApi.getAiModels(),
+      ]);
       setMetrics(metricsData);
+      setAiModels(modelsData);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memuat metrik dari backend.");
     }
@@ -200,6 +208,36 @@ export function App() {
     }
   }
 
+  async function handleModelChange(modelId: string) {
+    const selected = aiModels?.availableModels.find((item) => item.id === modelId);
+    if (!selected) return;
+
+    setSwitchingModel(true);
+    setError(null);
+    try {
+      const updated = await incidentApi.selectAiModel(selected.provider, selected.model);
+      setAiModels((prev) =>
+        prev
+          ? {
+              ...prev,
+              provider: updated.provider,
+              model: updated.model,
+              hasApiKey: updated.hasApiKey,
+            }
+          : prev,
+      );
+      setNotice(
+        updated.provider === "mock" || updated.hasApiKey
+          ? `Model AI aktif: ${selected.label}`
+          : `Model AI diubah ke ${selected.label} (API key belum diisi di .env, akan fallback ke mock).`,
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal mengubah model AI.");
+    } finally {
+      setSwitchingModel(false);
+    }
+  }
+
   async function handleSimulateWebhook(payload: SimulateWebhookPayload) {
     setError(null);
     const result = await incidentApi.sendWebhook(payload);
@@ -248,6 +286,29 @@ export function App() {
         </label>
 
         <div className="topbar-actions">
+          <label className="model-selector" title="Pilih model AI aktif (default: DeepSeek)">
+            <Cpu size={14} strokeWidth={1.5} aria-hidden="true" />
+            <select
+              aria-label="Pilih model AI"
+              value={aiModels ? `${aiModels.provider}:${aiModels.model}` : "deepseek:deepseek-flash"}
+              disabled={switchingModel || !aiModels}
+              onChange={(e) => void handleModelChange(e.target.value)}
+            >
+              {(aiModels?.availableModels ?? [
+                {
+                  id: "deepseek:deepseek-flash",
+                  provider: "deepseek",
+                  model: "deepseek-flash",
+                  label: "DeepSeek · deepseek-flash (Multimodal)",
+                  multimodal: true,
+                },
+              ]).map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
           <button
             type="button"
             className="btn"

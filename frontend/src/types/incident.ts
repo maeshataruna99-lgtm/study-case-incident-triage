@@ -26,6 +26,23 @@ export interface PaginatedIncidentsResponse {
   data: IncidentItem[];
 }
 
+export type AiProviderName = "deepseek" | "openai" | "gemini" | "openrouter" | "mock";
+
+export interface AiModelOption {
+  id: string;
+  provider: AiProviderName;
+  model: string;
+  label: string;
+  multimodal: boolean;
+}
+
+export interface AiModelsState {
+  provider: AiProviderName;
+  model: string;
+  hasApiKey: boolean;
+  availableModels: AiModelOption[];
+}
+
 export interface IncidentItem {
   id: string;
   message_id: string;
