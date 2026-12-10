@@ -1,17 +1,31 @@
-import { RotateCw } from "lucide-react";
+import { ChevronLeft, ChevronRight, Filter, RotateCcw, RotateCw } from "lucide-react";
 import {
   INCIDENT_CATEGORIES,
   INCIDENT_URGENCIES,
   type IncidentCategory,
   type IncidentItem,
   type IncidentUrgency,
+  type SyncFilter,
   type SyncStatus,
 } from "../types/incident";
 
 interface IncidentTableProps {
   incidents: IncidentItem[];
+  totalCount: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+  isFetching: boolean;
   selectedUrgency: IncidentUrgency | "ALL";
+  selectedCategory: IncidentCategory | "ALL";
+  selectedSyncStatus: SyncFilter;
+  hasActiveFilters: boolean;
   onSelectUrgency: (urgency: IncidentUrgency | "ALL") => void;
+  onSelectCategory: (category: IncidentCategory | "ALL") => void;
+  onSelectSyncStatus: (status: SyncFilter) => void;
+  onResetFilters: () => void;
+  onPageChange: (page: number) => void;
+  onLimitChange: (limit: number) => void;
   onOverrideCategory: (id: string, category: IncidentCategory) => Promise<void>;
   onRetrySync: (id: string, target: "notion" | "whatsapp" | "all") => Promise<void>;
   busyId: string | null;
@@ -43,50 +57,122 @@ function syncBadgeClass(status: SyncStatus): string {
 }
 
 /**
- * Tabel Incident Feed dengan filter urgensi, manual override kategori inline,
- * serta aksi retry untuk sinkronisasi Notion/WhatsApp yang gagal.
+ * Tabel Incident Feed dengan panel filter terstruktur (urgensi, kategori, status sync),
+ * pagination penuh, manual override kategori inline, dan aksi retry per integrasi.
  */
 export function IncidentTable({
   incidents,
+  totalCount,
+  page,
+  limit,
+  totalPages,
+  isFetching,
   selectedUrgency,
+  selectedCategory,
+  selectedSyncStatus,
+  hasActiveFilters,
   onSelectUrgency,
+  onSelectCategory,
+  onSelectSyncStatus,
+  onResetFilters,
+  onPageChange,
+  onLimitChange,
   onOverrideCategory,
   onRetrySync,
   busyId,
 }: IncidentTableProps) {
+  const startItem = totalCount === 0 ? 0 : (page - 1) * limit + 1;
+  const endItem = Math.min(page * limit, totalCount);
+  const pageNumbers = Array.from({ length: totalPages }, (_, index) => index + 1);
+
   return (
     <section aria-labelledby="feed-heading">
-      <div className="feed-toolbar">
-        <h2 id="feed-heading" className="section-heading" style={{ margin: 0 }}>
-          Incident feed
-        </h2>
+      <div className="feed-header-row">
+        <div className="feed-heading-group">
+          <h2 id="feed-heading" className="section-heading" style={{ margin: 0 }}>
+            Incident feed
+          </h2>
+          <span className="phone-meta">
+            {totalCount} hasil{isFetching ? " · memuat..." : ""}
+          </span>
+        </div>
 
-        <div className="filter-pills" role="group" aria-label="Filter urgensi">
-          <button
-            type="button"
-            className={`filter-pill ${selectedUrgency === "ALL" ? "active" : ""}`}
-            onClick={() => onSelectUrgency("ALL")}
-          >
-            All urgencies
+        {hasActiveFilters && (
+          <button type="button" className="btn btn-sm" onClick={onResetFilters}>
+            <RotateCcw size={13} strokeWidth={1.5} aria-hidden="true" />
+            Reset filter
           </button>
-          {INCIDENT_URGENCIES.map((level) => (
+        )}
+      </div>
+
+      {/* Panel Filtering Terstruktur bergaya Stripe Docs */}
+      <div className="filter-bar-card" role="region" aria-label="Kontrol filter insiden">
+        <div className="filter-group">
+          <span className="filter-group-label">
+            <Filter size={13} strokeWidth={1.5} aria-hidden="true" />
+            Urgensi
+          </span>
+          <div className="segmented-control" role="group" aria-label="Filter urgensi">
             <button
-              key={level}
               type="button"
-              className={`filter-pill ${selectedUrgency === level ? "active" : ""}`}
-              onClick={() => onSelectUrgency(level)}
+              className={`seg-btn ${selectedUrgency === "ALL" ? "active" : ""}`}
+              onClick={() => onSelectUrgency("ALL")}
             >
-              {level}
+              Semua
             </button>
-          ))}
+            {INCIDENT_URGENCIES.map((level) => (
+              <button
+                key={level}
+                type="button"
+                className={`seg-btn ${selectedUrgency === level ? "active" : ""}`}
+                onClick={() => onSelectUrgency(level)}
+              >
+                {level}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="filter-selects">
+          <label className="filter-select-field">
+            <span className="filter-group-label">Kategori</span>
+            <select
+              aria-label="Filter berdasarkan kategori"
+              className="category-select"
+              value={selectedCategory}
+              onChange={(e) => onSelectCategory(e.target.value as IncidentCategory | "ALL")}
+            >
+              <option value="ALL">Semua kategori</option>
+              {INCIDENT_CATEGORIES.map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="filter-select-field">
+            <span className="filter-group-label">Status sync</span>
+            <select
+              aria-label="Filter berdasarkan status sinkronisasi"
+              className="category-select"
+              value={selectedSyncStatus}
+              onChange={(e) => onSelectSyncStatus(e.target.value as SyncFilter)}
+            >
+              <option value="ALL">Semua status</option>
+              <option value="FAILED">Gagal (perlu retry)</option>
+              <option value="SUCCESS">Berhasil tersinkron</option>
+              <option value="SKIPPED">Skipped (Low/Medium)</option>
+            </select>
+          </label>
         </div>
       </div>
 
       <div className="table-wrap">
         {incidents.length === 0 ? (
           <div className="empty-state">
-            Tidak ada insiden yang cocok dengan filter saat ini. Kirim payload melalui tombol
-            Simulate webhook untuk menguji alur triage.
+            Tidak ada insiden yang cocok dengan filter saat ini. Coba reset filter atau kirim
+            payload baru melalui tombol Simulate webhook.
           </div>
         ) : (
           <table className="incident-table">
@@ -247,6 +333,65 @@ export function IncidentTable({
             </tbody>
           </table>
         )}
+
+        {/* Bar Pagination */}
+        <div className="pagination-bar" role="navigation" aria-label="Navigasi halaman insiden">
+          <div className="pagination-meta">
+            <span>
+              Menampilkan <strong>{startItem}</strong>–<strong>{endItem}</strong> dari{" "}
+              <strong>{totalCount}</strong> insiden
+            </span>
+            <label className="per-page-select">
+              <span>Per halaman</span>
+              <select
+                aria-label="Jumlah baris per halaman"
+                className="category-select"
+                value={limit}
+                onChange={(e) => onLimitChange(Number(e.target.value))}
+              >
+                <option value={5}>5</option>
+                <option value={10}>10</option>
+                <option value={20}>20</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="pagination-controls">
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={page <= 1}
+              onClick={() => onPageChange(page - 1)}
+            >
+              <ChevronLeft size={14} strokeWidth={1.5} aria-hidden="true" />
+              Sebelumnya
+            </button>
+
+            <div className="page-numbers">
+              {pageNumbers.map((num) => (
+                <button
+                  key={num}
+                  type="button"
+                  className={`page-btn ${num === page ? "active" : ""}`}
+                  aria-current={num === page ? "page" : undefined}
+                  onClick={() => onPageChange(num)}
+                >
+                  {num}
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={page >= totalPages}
+              onClick={() => onPageChange(page + 1)}
+            >
+              Berikutnya
+              <ChevronRight size={14} strokeWidth={1.5} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
       </div>
     </section>
   );

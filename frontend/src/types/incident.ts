@@ -16,6 +16,16 @@ export type IncidentUrgency = (typeof INCIDENT_URGENCIES)[number];
 
 export type SyncStatus = "PENDING" | "SUCCESS" | "FAILED" | "SKIPPED";
 
+export type SyncFilter = "ALL" | "FAILED" | "SUCCESS" | "SKIPPED";
+
+export interface PaginatedIncidentsResponse {
+  total: number;
+  page: number;
+  limit: number;
+  total_pages: number;
+  data: IncidentItem[];
+}
+
 export interface IncidentItem {
   id: string;
   message_id: string;

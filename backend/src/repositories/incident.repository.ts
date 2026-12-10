@@ -14,12 +14,24 @@ import {
 } from "../entities/incident.entity";
 
 /**
- * Filter pencarian daftar insiden pada lapisan repository.
+ * Filter pencarian dan pagination daftar insiden pada lapisan repository.
  */
 export interface IncidentListFilter {
   urgency?: IncidentUrgency;
   category?: IncidentCategory;
+  syncStatus?: "FAILED" | "SUCCESS" | "SKIPPED";
   search?: string;
+}
+
+/**
+ * Hasil pencarian daftar insiden beserta total data sebelum pagination.
+ */
+export interface PaginatedIncidentsResult {
+  items: IncidentEntity[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
 }
 
 /**
@@ -154,13 +166,25 @@ export class PrismaIncidentRepository implements IIncidentRepository {
     if (filter.category) {
       where.category = filter.category;
     }
+    if (filter.syncStatus === "FAILED") {
+      where.OR = [{ notionSyncStatus: "FAILED" }, { whatsappSyncStatus: "FAILED" }];
+    } else if (filter.syncStatus === "SUCCESS") {
+      where.AND = [{ notionSyncStatus: "SUCCESS" }, { whatsappSyncStatus: "SUCCESS" }];
+    } else if (filter.syncStatus === "SKIPPED") {
+      where.AND = [{ notionSyncStatus: "SKIPPED" }, { whatsappSyncStatus: "SKIPPED" }];
+    }
     if (filter.search) {
-      where.OR = [
+      const searchConditions: Prisma.IncidentWhereInput[] = [
         { messageId: { contains: filter.search, mode: "insensitive" } },
         { customerName: { contains: filter.search, mode: "insensitive" } },
         { messageText: { contains: filter.search, mode: "insensitive" } },
         { summary: { contains: filter.search, mode: "insensitive" } },
       ];
+      if (where.OR) {
+        where.AND = [...(Array.isArray(where.AND) ? where.AND : []), { OR: searchConditions }];
+      } else {
+        where.OR = searchConditions;
+      }
     }
 
     const records = await this.db.incident.findMany({
@@ -271,6 +295,19 @@ export class InMemoryIncidentRepository implements IIncidentRepository {
       .filter((item) => {
         if (filter.urgency && item.urgency !== filter.urgency) return false;
         if (filter.category && item.category !== filter.category) return false;
+        if (filter.syncStatus === "FAILED") {
+          if (item.notionSyncStatus !== "FAILED" && item.whatsappSyncStatus !== "FAILED") {
+            return false;
+          }
+        } else if (filter.syncStatus === "SUCCESS") {
+          if (item.notionSyncStatus !== "SUCCESS" || item.whatsappSyncStatus !== "SUCCESS") {
+            return false;
+          }
+        } else if (filter.syncStatus === "SKIPPED") {
+          if (item.notionSyncStatus !== "SKIPPED" || item.whatsappSyncStatus !== "SKIPPED") {
+            return false;
+          }
+        }
         if (searchLower) {
           const haystack = `${item.messageId} ${item.customerName} ${item.messageText} ${item.summary}`.toLowerCase();
           if (!haystack.includes(searchLower)) return false;

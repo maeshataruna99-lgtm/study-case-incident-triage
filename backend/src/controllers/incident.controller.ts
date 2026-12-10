@@ -48,11 +48,14 @@ export class IncidentController {
   listIncidents = async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const query = listIncidentsQuerySchema.parse(req.query);
-      const items = await this.incidentService.listIncidents(query);
+      const result = await this.incidentService.listIncidents(query);
 
       res.status(200).json({
-        total: items.length,
-        data: items.map(toIncidentResponseDto),
+        total: result.total,
+        page: result.page,
+        limit: result.limit,
+        total_pages: result.totalPages,
+        data: result.items.map(toIncidentResponseDto),
       });
     } catch (error) {
       next(error);

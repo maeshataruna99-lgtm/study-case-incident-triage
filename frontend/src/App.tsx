@@ -20,21 +20,32 @@ import {
   type IncidentMetrics,
   type IncidentUrgency,
   type SimulateWebhookPayload,
+  type SyncFilter,
 } from "./types/incident";
 
 type ActiveTab = "overview" | "feed" | "failed";
 
 /**
  * Komponen root Operational Monitoring Dashboard bergaya minimalis Stripe Docs.
+ * Memisahkan siklus muat metrik dari filter/pencarian tabel agar angka Overview stabil tanpa glitch.
  */
 export function App() {
   const [incidents, setIncidents] = useState<IncidentItem[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [page, setPage] = useState(1);
+  const [limit, setLimit] = useState(5);
+  const [totalPages, setTotalPages] = useState(1);
+
   const [metrics, setMetrics] = useState<IncidentMetrics | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>("overview");
   const [selectedUrgency, setSelectedUrgency] = useState<IncidentUrgency | "ALL">("ALL");
   const [selectedCategory, setSelectedCategory] = useState<IncidentCategory | "ALL">("ALL");
+  const [selectedSyncStatus, setSelectedSyncStatus] = useState<SyncFilter>("ALL");
   const [searchQuery, setSearchQuery] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  const [tableFetching, setTableFetching] = useState(false);
+  const [refreshingAll, setRefreshingAll] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,30 +53,61 @@ export function App() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  // Debounce pencarian 250ms agar tidak memicu request di setiap karakter yang diketik
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchQuery);
+      setPage(1);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  const loadMetrics = useCallback(async () => {
+    try {
+      const metricsData = await incidentApi.getMetrics();
+      setMetrics(metricsData);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Gagal memuat metrik dari backend.");
+    }
+  }, []);
+
+  const effectiveSyncFilter: SyncFilter =
+    activeTab === "failed" ? "FAILED" : selectedSyncStatus;
+
+  const loadIncidents = useCallback(async () => {
+    setTableFetching(true);
     setError(null);
     try {
-      const [listData, metricsData] = await Promise.all([
-        incidentApi.listIncidents({
-          urgency: selectedUrgency === "ALL" ? undefined : selectedUrgency,
-          category: selectedCategory === "ALL" ? undefined : selectedCategory,
-          search: searchQuery || undefined,
-        }),
-        incidentApi.getMetrics(),
-      ]);
-      setIncidents(listData);
-      setMetrics(metricsData);
+      const response = await incidentApi.listIncidents({
+        urgency: selectedUrgency === "ALL" ? undefined : selectedUrgency,
+        category: selectedCategory === "ALL" ? undefined : selectedCategory,
+        syncStatus: effectiveSyncFilter === "ALL" ? undefined : effectiveSyncFilter,
+        search: debouncedSearch || undefined,
+        page,
+        limit,
+      });
+      setIncidents(response.data);
+      setTotalCount(response.total);
+      setTotalPages(response.total_pages);
+      if (response.page !== page) {
+        setPage(response.page);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memuat data insiden dari backend.");
     } finally {
-      setLoading(false);
+      setTableFetching(false);
     }
-  }, [selectedUrgency, selectedCategory, searchQuery]);
+  }, [selectedUrgency, selectedCategory, effectiveSyncFilter, debouncedSearch, page, limit]);
 
+  // Metrik hanya dimuat saat mount awal (tidak dipicu ulang saat mengetik/memfilter)
   useEffect(() => {
-    void loadData();
-  }, [loadData]);
+    void loadMetrics();
+  }, [loadMetrics]);
+
+  // Daftar tabel dimuat ulang saat filter, pencarian debounced, atau halaman berubah
+  useEffect(() => {
+    void loadIncidents();
+  }, [loadIncidents]);
 
   useEffect(() => {
     function handleKeydown(event: KeyboardEvent) {
@@ -82,13 +124,54 @@ export function App() {
     return () => window.removeEventListener("keydown", handleKeydown);
   }, []);
 
+  async function handleRefreshAll() {
+    setRefreshingAll(true);
+    await Promise.all([loadMetrics(), loadIncidents()]);
+    setRefreshingAll(false);
+  }
+
+  function handleSelectUrgency(urgency: IncidentUrgency | "ALL") {
+    setSelectedUrgency(urgency);
+    setPage(1);
+  }
+
+  function handleSelectCategory(category: IncidentCategory | "ALL") {
+    setSelectedCategory(category);
+    setPage(1);
+  }
+
+  function handleSelectSyncStatus(status: SyncFilter) {
+    setSelectedSyncStatus(status);
+    if (activeTab === "failed" && status !== "FAILED") {
+      setActiveTab("feed");
+    }
+    setPage(1);
+  }
+
+  function handleSelectTab(tab: ActiveTab) {
+    setActiveTab(tab);
+    setPage(1);
+  }
+
+  function handleResetFilters() {
+    setSelectedUrgency("ALL");
+    setSelectedCategory("ALL");
+    setSelectedSyncStatus("ALL");
+    setSearchQuery("");
+    setDebouncedSearch("");
+    if (activeTab === "failed") {
+      setActiveTab("overview");
+    }
+    setPage(1);
+  }
+
   async function handleOverrideCategory(id: string, category: IncidentCategory) {
     setBusyId(id);
     setError(null);
     try {
       await incidentApi.overrideCategory(id, category);
       setNotice(`Kategori berhasil diubah menjadi "${category}".`);
-      await loadData();
+      await Promise.all([loadMetrics(), loadIncidents()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal mengubah kategori.");
     } finally {
@@ -102,7 +185,7 @@ export function App() {
     try {
       await incidentApi.retrySync(id, target);
       setNotice("Sinkronisasi ulang berhasil dijalankan.");
-      await loadData();
+      await Promise.all([loadMetrics(), loadIncidents()]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal melakukan retry sinkronisasi.");
     } finally {
@@ -118,17 +201,15 @@ export function App() {
         ? `Idempotent hit: ${result.data.message_id} sudah ada, tidak memicu duplikasi.`
         : `Webhook ${result.data.message_id} diproses (${result.data.urgency} / ${result.data.category}).`,
     );
-    await loadData();
+    setPage(1);
+    await Promise.all([loadMetrics(), loadIncidents()]);
   }
 
-  const displayedIncidents =
-    activeTab === "failed"
-      ? incidents.filter(
-          (item) =>
-            item.integrations.notion.status === "FAILED" ||
-            item.integrations.whatsapp.status === "FAILED",
-        )
-      : incidents;
+  const hasActiveFilters =
+    selectedUrgency !== "ALL" ||
+    selectedCategory !== "ALL" ||
+    effectiveSyncFilter !== "ALL" ||
+    searchQuery.trim().length > 0;
 
   return (
     <div className="app-shell">
@@ -154,8 +235,8 @@ export function App() {
           <button
             type="button"
             className="btn"
-            onClick={() => void loadData()}
-            disabled={loading}
+            onClick={() => void handleRefreshAll()}
+            disabled={refreshingAll}
           >
             <RefreshCw size={14} strokeWidth={1.5} aria-hidden="true" />
             Refresh
@@ -176,21 +257,21 @@ export function App() {
           <button
             type="button"
             className={`subnav-tab ${activeTab === "overview" ? "active" : ""}`}
-            onClick={() => setActiveTab("overview")}
+            onClick={() => handleSelectTab("overview")}
           >
             Overview
           </button>
           <button
             type="button"
             className={`subnav-tab ${activeTab === "feed" ? "active" : ""}`}
-            onClick={() => setActiveTab("feed")}
+            onClick={() => handleSelectTab("feed")}
           >
             Incident feed
           </button>
           <button
             type="button"
             className={`subnav-tab ${activeTab === "failed" ? "active" : ""}`}
-            onClick={() => setActiveTab("failed")}
+            onClick={() => handleSelectTab("failed")}
           >
             Failed syncs ({metrics?.failedSyncCount ?? 0})
           </button>
@@ -209,7 +290,7 @@ export function App() {
             <button
               type="button"
               className={`sidebar-item ${activeTab === "overview" ? "active" : ""}`}
-              onClick={() => setActiveTab("overview")}
+              onClick={() => handleSelectTab("overview")}
             >
               <span className="sidebar-item-left">
                 <Activity size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -220,7 +301,7 @@ export function App() {
             <button
               type="button"
               className={`sidebar-item ${activeTab === "failed" ? "active" : ""}`}
-              onClick={() => setActiveTab("failed")}
+              onClick={() => handleSelectTab("failed")}
             >
               <span className="sidebar-item-left">
                 <AlertTriangle size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -235,7 +316,7 @@ export function App() {
             <button
               type="button"
               className={`sidebar-item ${selectedUrgency === "ALL" ? "active" : ""}`}
-              onClick={() => setSelectedUrgency("ALL")}
+              onClick={() => handleSelectUrgency("ALL")}
             >
               <span className="sidebar-item-left">
                 <SlidersHorizontal size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -248,7 +329,7 @@ export function App() {
                 key={level}
                 type="button"
                 className={`sidebar-item ${selectedUrgency === level ? "active" : ""}`}
-                onClick={() => setSelectedUrgency(level)}
+                onClick={() => handleSelectUrgency(level)}
               >
                 <span className="sidebar-item-left">{level}</span>
                 <span className="sidebar-count">{metrics?.urgencyDistribution[level] ?? 0}</span>
@@ -261,7 +342,7 @@ export function App() {
             <button
               type="button"
               className={`sidebar-item ${selectedCategory === "ALL" ? "active" : ""}`}
-              onClick={() => setSelectedCategory("ALL")}
+              onClick={() => handleSelectCategory("ALL")}
             >
               <span className="sidebar-item-left">
                 <Layers size={16} strokeWidth={1.5} aria-hidden="true" />
@@ -274,7 +355,7 @@ export function App() {
                 key={category}
                 type="button"
                 className={`sidebar-item ${selectedCategory === category ? "active" : ""}`}
-                onClick={() => setSelectedCategory(category)}
+                onClick={() => handleSelectCategory(category)}
               >
                 <span className="sidebar-item-left">{category}</span>
                 <span className="sidebar-count">
@@ -320,12 +401,28 @@ export function App() {
             </div>
           )}
 
-          {activeTab === "overview" && <MetricsOverview metrics={metrics} loading={loading} />}
+          {activeTab === "overview" && <MetricsOverview metrics={metrics} loading={false} />}
 
           <IncidentTable
-            incidents={displayedIncidents}
+            incidents={incidents}
+            totalCount={totalCount}
+            page={page}
+            limit={limit}
+            totalPages={totalPages}
+            isFetching={tableFetching}
             selectedUrgency={selectedUrgency}
-            onSelectUrgency={setSelectedUrgency}
+            selectedCategory={selectedCategory}
+            selectedSyncStatus={effectiveSyncFilter}
+            hasActiveFilters={hasActiveFilters}
+            onSelectUrgency={handleSelectUrgency}
+            onSelectCategory={handleSelectCategory}
+            onSelectSyncStatus={handleSelectSyncStatus}
+            onResetFilters={handleResetFilters}
+            onPageChange={setPage}
+            onLimitChange={(nextLimit) => {
+              setLimit(nextLimit);
+              setPage(1);
+            }}
             onOverrideCategory={handleOverrideCategory}
             onRetrySync={handleRetrySync}
             busyId={busyId}

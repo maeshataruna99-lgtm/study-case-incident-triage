@@ -9,7 +9,8 @@ interface MetricsOverviewProps {
  * Menampilkan ringkasan metrik operasional: total pesan masuk, tiket urgensi High/Critical,
  * antrean sinkronisasi gagal, dan distribusi kategori insiden.
  */
-export function MetricsOverview({ metrics, loading }: MetricsOverviewProps) {
+export function MetricsOverview({ metrics }: MetricsOverviewProps) {
+  const isInitialLoad = metrics === null;
   const total = metrics?.totalMessages ?? 0;
   const highCritical = metrics?.highCriticalCount ?? 0;
   const failedSync = metrics?.failedSyncCount ?? 0;
@@ -24,20 +25,20 @@ export function MetricsOverview({ metrics, loading }: MetricsOverviewProps) {
       <div className="metrics-grid">
         <article className="metric-card">
           <div className="metric-label">Total pesan masuk</div>
-          <div className="metric-value">{loading ? "--" : total}</div>
+          <div className="metric-value">{isInitialLoad ? "--" : total}</div>
           <div className="metric-meta">Semua payload webhook tervalidasi di database</div>
         </article>
 
         <article className="metric-card">
           <div className="metric-label">Tiket High &amp; Critical</div>
-          <div className="metric-value accent">{loading ? "--" : highCritical}</div>
+          <div className="metric-value accent">{isInitialLoad ? "--" : highCritical}</div>
           <div className="metric-meta">{highRatio}% dari total memicu eskalasi otomatis</div>
         </article>
 
         <article className="metric-card">
           <div className="metric-label">Sinkronisasi gagal</div>
           <div className={`metric-value ${failedSync > 0 ? "critical" : ""}`}>
-            {loading ? "--" : failedSync}
+            {isInitialLoad ? "--" : failedSync}
           </div>
           <div className="metric-meta">
             {failedSync > 0

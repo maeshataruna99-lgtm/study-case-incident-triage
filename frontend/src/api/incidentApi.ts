@@ -3,7 +3,9 @@ import type {
   IncidentItem,
   IncidentMetrics,
   IncidentUrgency,
+  PaginatedIncidentsResponse,
   SimulateWebhookPayload,
+  SyncFilter,
 } from "../types/incident";
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "http://localhost:4000").replace(
@@ -39,19 +41,24 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
  * Klien API terpusat untuk seluruh aksi dashboard operasional terhadap backend.
  */
 export const incidentApi = {
-  /** Mengambil daftar insiden dengan filter urgensi, kategori, dan kata kunci opsional. */
+  /** Mengambil daftar insiden terpaginasi dengan filter urgensi, kategori, status sync, dan kata kunci. */
   async listIncidents(params?: {
     urgency?: IncidentUrgency;
     category?: IncidentCategory;
+    syncStatus?: Exclude<SyncFilter, "ALL">;
     search?: string;
-  }): Promise<IncidentItem[]> {
+    page?: number;
+    limit?: number;
+  }): Promise<PaginatedIncidentsResponse> {
     const query = new URLSearchParams();
     if (params?.urgency) query.set("urgency", params.urgency);
     if (params?.category) query.set("category", params.category);
+    if (params?.syncStatus) query.set("sync_status", params.syncStatus);
     if (params?.search?.trim()) query.set("search", params.search.trim());
+    if (params?.page) query.set("page", String(params.page));
+    if (params?.limit) query.set("limit", String(params.limit));
     const qs = query.toString() ? `?${query.toString()}` : "";
-    const result = await requestJson<{ data: IncidentItem[] }>(`/api/incidents${qs}`);
-    return result.data;
+    return requestJson<PaginatedIncidentsResponse>(`/api/incidents${qs}`);
   },
 
   /** Mengambil ringkasan metrik total pesan, distribusi kategori, dan tiket prioritas tinggi. */

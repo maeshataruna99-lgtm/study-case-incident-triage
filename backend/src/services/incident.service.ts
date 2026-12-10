@@ -6,7 +6,10 @@ import {
   type IncidentMetricsEntity,
   type UpdateSyncStateInput,
 } from "../entities/incident.entity";
-import type { IIncidentRepository } from "../repositories/incident.repository";
+import type {
+  IIncidentRepository,
+  PaginatedIncidentsResult,
+} from "../repositories/incident.repository";
 import type { IAiTriageService } from "./ai-triage.service";
 import type {
   FailureSimulationMode,
@@ -85,10 +88,29 @@ export class IncidentService {
   }
 
   /**
-   * Mengambil daftar insiden dengan dukungan filter urgensi, kategori, dan pencarian teks.
+   * Mengambil daftar insiden dengan filter urgensi, kategori, status sync, pencarian, dan pagination.
    */
-  async listIncidents(filter: ListIncidentsQueryDto): Promise<IncidentEntity[]> {
-    return this.repository.findAll(filter);
+  async listIncidents(filter: ListIncidentsQueryDto): Promise<PaginatedIncidentsResult> {
+    const allMatching = await this.repository.findAll({
+      urgency: filter.urgency,
+      category: filter.category,
+      syncStatus: filter.sync_status,
+      search: filter.search,
+    });
+
+    const total = allMatching.length;
+    const limit = filter.limit ?? 10;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const page = Math.min(filter.page ?? 1, totalPages);
+    const start = (page - 1) * limit;
+
+    return {
+      items: allMatching.slice(start, start + limit),
+      total,
+      page,
+      limit,
+      totalPages,
+    };
   }
 
   /**

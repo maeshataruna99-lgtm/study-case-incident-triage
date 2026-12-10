@@ -88,12 +88,15 @@ export const retrySyncSchema = z.object({
 export type RetrySyncDto = z.infer<typeof retrySyncSchema>;
 
 /**
- * Skema filter query string pada endpoint daftar insiden (`GET /api/incidents`).
+ * Skema filter query string dan pagination pada endpoint daftar insiden (`GET /api/incidents`).
  */
 export const listIncidentsQuerySchema = z.object({
   urgency: z.enum(INCIDENT_URGENCIES).optional(),
   category: z.enum(INCIDENT_CATEGORIES).optional(),
+  sync_status: z.enum(["FAILED", "SUCCESS", "SKIPPED"]).optional(),
   search: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(10),
 });
 
 export type ListIncidentsQueryDto = z.infer<typeof listIncidentsQuerySchema>;
