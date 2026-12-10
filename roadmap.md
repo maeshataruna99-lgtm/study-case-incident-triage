@@ -18,7 +18,7 @@ Daftar tugas bertahap untuk **Smart Customer Feedback & Incident Triage System**
 
 ## Fase 4 — Operational Monitoring Dashboard (Bagian B)
 - [x] **4.1** Inisialisasi `/frontend` (React + Vite + TypeScript) dengan design tokens gaya Stripe Docs — `feat(frontend): scaffold react dashboard with stripe-inspired tokens`
-- [ ] **4.2** Implementasi tampilan Overview Metrics, distribusi kategori, Incident Feed Table, filter urgensi, manual override kategori, retry sync, dan simulator webhook — `feat(frontend): implement incident triage monitoring dashboard`
+- [x] **4.2** Implementasi tampilan Overview Metrics, distribusi kategori, Incident Feed Table, filter urgensi, manual override kategori, retry sync, dan simulator webhook — `feat(frontend): implement incident triage monitoring dashboard`
 
 ## Fase 5 — Automated Testing & Verifikasi Idempotency (Bagian D)
 - [ ] **5.1** Implementasi automated tests di `/tests` (validasi webhook, idempotency `message_id`, safe parsing AI, dan retry/fallback integrasi eksternal) — `test: add webhook, idempotency, ai parsing, and retry fallback tests`
