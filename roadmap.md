@@ -9,7 +9,7 @@ Daftar tugas bertahap untuk **Smart Customer Feedback & Incident Triage System**
 ## Fase 2 — Backend MVC, Database & Seeder (Bagian A)
 - [x] **2.1** Inisialisasi struktur proyek `/backend` (Express + TypeScript + Prisma schema PostgreSQL) — `feat(backend): scaffold express typescript mvc and prisma schema`
 - [x] **2.2** Implementasi `Entity`, `DTO` (validasi Zod), dan `IncidentRepository` (idempotent by `message_id`) — `feat(backend): add incident entity, zod dtos, and repository`
-- [ ] **2.3** Implementasi idempotent data seeder (`prisma/seed.ts`) — `feat(backend): add idempotent database seeder`
+- [x] **2.3** Implementasi idempotent data seeder (`prisma/seed.ts`) — `feat(backend): add idempotent database seeder`
 
 ## Fase 3 — AI Triage Pipeline & Third-Party Retry Integration (Bagian A)
 - [ ] **3.1** Implementasi `AiTriageService` (dukungan LLM API + structured fallback & safe JSON parsing) — `feat(backend): implement ai triage pipeline with safe parsing`
