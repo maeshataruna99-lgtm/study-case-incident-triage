@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useState, type ChangeEvent, type FormEvent } from "react";
 import { X } from "lucide-react";
 import type { SimulateWebhookPayload } from "../types/incident";
 
@@ -23,11 +23,24 @@ export function WebhookSimulatorModal({
   const [messageText, setMessageText] = useState(
     "Aplikasi selalu force close saat saya klik tombol bayar!",
   );
+  const [imageUrl, setImageUrl] = useState("");
   const [notionFail, setNotionFail] = useState<"" | "429" | "500" | "timeout">("");
   const [whatsappFail, setWhatsappFail] = useState<"" | "429" | "500" | "timeout">("");
   const [submitting, setSubmitting] = useState(false);
 
   if (!open) return null;
+
+  function handleFileUpload(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setImageUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -42,6 +55,7 @@ export function WebhookSimulatorModal({
         sender_phone: senderPhone.trim(),
         customer_name: customerName.trim(),
         message_text: messageText.trim(),
+        ...(imageUrl.trim() ? { image_url: imageUrl.trim() } : {}),
         timestamp: new Date().toISOString(),
         ...(Object.keys(simulateFailure).length > 0 ? { simulate_failure: simulateFailure } : {}),
       });
@@ -110,6 +124,28 @@ export function WebhookSimulatorModal({
               onChange={(e) => setMessageText(e.target.value)}
               required
             />
+          </div>
+
+          <div className="form-row-2">
+            <div className="field">
+              <label htmlFor="sim-image-url">Screenshot URL (opsional, multimodal)</label>
+              <input
+                id="sim-image-url"
+                placeholder="https://... atau upload gambar"
+                value={imageUrl}
+                onChange={(e) => setImageUrl(e.target.value)}
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor="sim-image-file">Upload gambar (base64)</label>
+              <input
+                id="sim-image-file"
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                onChange={handleFileUpload}
+              />
+            </div>
           </div>
 
           <div className="form-row-2">

@@ -77,4 +77,32 @@ describe("AI Triage Output Parsing", () => {
     expect(["Low", "Medium", "High", "Critical"]).toContain(parsed.urgency);
     expect(parsed.providerUsed).toBe("openrouter:schema-fallback");
   });
+
+  it("menyusun payload multimodal DeepSeek dengan part image_url ketika lampiran gambar tersedia", () => {
+    const deepseekService = new AiTriageService({
+      provider: "deepseek",
+      apiKey: "test-key",
+      model: "deepseek-flash",
+      timeoutMs: 5000,
+      deepseekBaseUrl: "https://api.deepseek.com",
+    });
+
+    const payload = deepseekService.buildDeepSeekPayload(
+      "Tombol bayar error seperti di screenshot ini",
+      "Budi Santoso",
+      "https://example.com/error-checkout.png",
+    );
+
+    expect(payload.model).toBe("deepseek-flash");
+    expect(payload.response_format).toEqual({ type: "json_object" });
+    const userMsg = payload.messages[1];
+    expect(Array.isArray(userMsg.content)).toBe(true);
+    if (Array.isArray(userMsg.content)) {
+      expect(userMsg.content[0].type).toBe("text");
+      expect(userMsg.content[1]).toEqual({
+        type: "image_url",
+        image_url: { url: "https://example.com/error-checkout.png" },
+      });
+    }
+  });
 });

@@ -22,6 +22,7 @@ export interface IncidentItem {
   sender_phone: string;
   customer_name: string;
   message_text: string;
+  image_url: string | null;
   timestamp: string;
   category: IncidentCategory;
   original_category: IncidentCategory;
@@ -61,6 +62,7 @@ export interface SimulateWebhookPayload {
   sender_phone: string;
   customer_name: string;
   message_text: string;
+  image_url?: string;
   timestamp: string;
   simulate_failure?: {
     notion?: "429" | "500" | "timeout";

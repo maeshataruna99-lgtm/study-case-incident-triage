@@ -117,6 +117,21 @@ export function IncidentTable({
                     <td>
                       <p className="summary-text">{item.summary}</p>
                       <p className="raw-message">"{item.message_text}"</p>
+                      {item.image_url && (
+                        <div style={{ marginTop: 8 }}>
+                          <img
+                            src={item.image_url}
+                            alt={`Lampiran insiden ${item.message_id}`}
+                            style={{
+                              width: 72,
+                              height: 48,
+                              objectFit: "cover",
+                              borderRadius: 6,
+                              border: "1px solid var(--border-hairline)",
+                            }}
+                          />
+                        </div>
+                      )}
                     </td>
 
                     <td>
