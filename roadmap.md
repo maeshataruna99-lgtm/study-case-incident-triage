@@ -21,7 +21,7 @@ Daftar tugas bertahap untuk **Smart Customer Feedback & Incident Triage System**
 - [x] **4.2** Implementasi tampilan Overview Metrics, distribusi kategori, Incident Feed Table, filter urgensi, manual override kategori, retry sync, dan simulator webhook — `feat(frontend): implement incident triage monitoring dashboard`
 
 ## Fase 5 — Automated Testing & Verifikasi Idempotency (Bagian D)
-- [ ] **5.1** Implementasi automated tests di `/tests` (validasi webhook, idempotency `message_id`, safe parsing AI, dan retry/fallback integrasi eksternal) — `test: add webhook, idempotency, ai parsing, and retry fallback tests`
+- [x] **5.1** Implementasi automated tests di `/tests` (validasi webhook, idempotency `message_id`, safe parsing AI, dan retry/fallback integrasi eksternal) — `test: add webhook, idempotency, ai parsing, and retry fallback tests`
 
 ## Fase 6 — Containerization, Code Review Laravel & Dokumentasi (Bagian C & D)
 - [ ] **6.1** Tambahkan `Dockerfile` (backend & frontend) dan `docker-compose.yml` — `chore(docker): add multi-service dockerfiles and docker-compose`
