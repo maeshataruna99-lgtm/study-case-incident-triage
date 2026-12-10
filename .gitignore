@@ -8,6 +8,7 @@ build/
 backend/dist/
 frontend/dist/
 coverage/
+*.tsbuildinfo
 
 # Environment
 .env
