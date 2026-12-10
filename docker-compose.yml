@@ -1,0 +1,59 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: incident-triage-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-triage_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-triage_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-incident_triage}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-triage_user} -d ${POSTGRES_DB:-incident_triage}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: incident-triage-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PORT: 4000
+      NODE_ENV: production
+      CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:5173}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-triage_user}:${POSTGRES_PASSWORD:-triage_secret}@postgres:5432/${POSTGRES_DB:-incident_triage}?schema=public
+      AI_PROVIDER: ${AI_PROVIDER:-mock}
+      AI_API_KEY: ${AI_API_KEY:-}
+      AI_MODEL: ${AI_MODEL:-gpt-4o-mini}
+      AI_TIMEOUT_MS: ${AI_TIMEOUT_MS:-8000}
+      EXTERNAL_RETRY_MAX_ATTEMPTS: ${EXTERNAL_RETRY_MAX_ATTEMPTS:-3}
+      EXTERNAL_RETRY_BASE_DELAY_MS: ${EXTERNAL_RETRY_BASE_DELAY_MS:-250}
+      NOTION_MOCK_FAIL_RATE: ${NOTION_MOCK_FAIL_RATE:-0}
+      WHATSAPP_MOCK_FAIL_RATE: ${WHATSAPP_MOCK_FAIL_RATE:-0}
+    ports:
+      - "4000:4000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:4000}
+    container_name: incident-triage-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "5173:80"
+
+volumes:
+  postgres_data:

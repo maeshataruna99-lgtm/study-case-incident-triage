@@ -24,6 +24,6 @@ Daftar tugas bertahap untuk **Smart Customer Feedback & Incident Triage System**
 - [x] **5.1** Implementasi automated tests di `/tests` (validasi webhook, idempotency `message_id`, safe parsing AI, dan retry/fallback integrasi eksternal) — `test: add webhook, idempotency, ai parsing, and retry fallback tests`
 
 ## Fase 6 — Containerization, Code Review Laravel & Dokumentasi (Bagian C & D)
-- [ ] **6.1** Tambahkan `Dockerfile` (backend & frontend) dan `docker-compose.yml` — `chore(docker): add multi-service dockerfiles and docker-compose`
+- [x] **6.1** Tambahkan `Dockerfile` (backend & frontend) dan `docker-compose.yml` — `chore(docker): add multi-service dockerfiles and docker-compose`
 - [ ] **6.2** Tulis analisis code review & regresi Laravel di `REVIEW_NOTES.md` — `docs: add laravel code review and regression analysis notes`
 - [ ] **6.3** Tulis dokumentasi lengkap di `README.md` dan `AI_USAGE.md` — `docs: add project readme and ai usage documentation`
