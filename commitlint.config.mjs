@@ -1,0 +1,11 @@
+/**
+ * Konfigurasi Commitlint berbasis Conventional Commits.
+ * Memastikan setiap pesan commit mengikuti format: <type>(<scope>): <subject>
+ */
+export default {
+  extends: ["@commitlint/config-conventional"],
+  rules: {
+    "subject-case": [2, "never", ["start-case", "pascal-case", "upper-case"]],
+    "header-max-length": [2, "always", 100],
+  },
+};

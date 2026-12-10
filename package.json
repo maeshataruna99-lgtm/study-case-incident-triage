@@ -1,0 +1,23 @@
+{
+  "name": "study-case-incident-triage",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Smart Customer Feedback & Incident Triage System",
+  "scripts": {
+    "prepare": "husky",
+    "lint": "eslint \"backend/src/**/*.ts\" \"frontend/src/**/*.{ts,tsx}\" \"tests/**/*.ts\"",
+    "lint:fix": "eslint --fix \"backend/src/**/*.ts\" \"frontend/src/**/*.{ts,tsx}\" \"tests/**/*.ts\"",
+    "test": "npm --prefix backend test",
+    "build": "npm --prefix backend run build && npm --prefix frontend run build"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^19.8.0",
+    "@commitlint/config-conventional": "^19.8.0",
+    "@eslint/js": "^9.24.0",
+    "eslint": "^9.24.0",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^16.0.0",
+    "husky": "^9.1.7",
+    "typescript-eslint": "^8.29.0"
+  }
+}

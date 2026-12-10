@@ -4,7 +4,7 @@ Daftar tugas bertahap untuk **Smart Customer Feedback & Incident Triage System**
 
 ## Fase 1 — Fondasi, Aturan & Guardrail
 - [x] **1.1** Buat dokumentasi aturan arsitektur (`ai_agent.md`), `roadmap.md`, `.gitignore`, dan `.env.example` — `docs: add architecture rules and project roadmap`
-- [ ] **1.2** Konfigurasi root workspace, `eslint`, `commitlint`, dan hook `husky` — `chore: configure eslint, commitlint, and husky hooks`
+- [x] **1.2** Konfigurasi root workspace, `eslint`, `commitlint`, dan hook `husky` — `chore: configure eslint, commitlint, and husky hooks`
 
 ## Fase 2 — Backend MVC, Database & Seeder (Bagian A)
 - [ ] **2.1** Inisialisasi struktur proyek `/backend` (Express + TypeScript + Prisma schema PostgreSQL) — `feat(backend): scaffold express typescript mvc and prisma schema`
