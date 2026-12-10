@@ -1,0 +1,47 @@
+// Skema database PostgreSQL untuk Smart Customer Feedback & Incident Triage System.
+// Field `messageId` diberi constraint UNIQUE guna menjamin idempotency webhook.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Incident {
+  id                  String   @id @default(cuid())
+  messageId           String   @unique @map("message_id")
+  senderPhone         String   @map("sender_phone")
+  customerName        String   @map("customer_name")
+  messageText         String   @map("message_text")
+  receivedAt          DateTime @map("received_at")
+  rawPayload          Json     @map("raw_payload")
+
+  category            String
+  originalCategory    String   @map("original_category")
+  isCategoryOverridden Boolean @default(false) @map("is_category_overridden")
+  sentiment           String
+  urgency             String
+  summary             String
+  aiProviderUsed      String   @default("mock") @map("ai_provider_used")
+
+  notionSyncStatus    String   @default("SKIPPED") @map("notion_sync_status")
+  notionTicketId      String?  @map("notion_ticket_id")
+  notionLastError     String?  @map("notion_last_error")
+  notionRetryCount    Int      @default(0) @map("notion_retry_count")
+
+  whatsappSyncStatus  String   @default("SKIPPED") @map("whatsapp_sync_status")
+  whatsappMessageRef  String?  @map("whatsapp_message_ref")
+  whatsappLastError   String?  @map("whatsapp_last_error")
+  whatsappRetryCount  Int      @default(0) @map("whatsapp_retry_count")
+
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  @@index([urgency])
+  @@index([category])
+  @@index([createdAt(sort: Desc)])
+  @@map("incidents")
+}

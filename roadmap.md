@@ -7,7 +7,7 @@ Daftar tugas bertahap untuk **Smart Customer Feedback & Incident Triage System**
 - [x] **1.2** Konfigurasi root workspace, `eslint`, `commitlint`, dan hook `husky` — `chore: configure eslint, commitlint, and husky hooks`
 
 ## Fase 2 — Backend MVC, Database & Seeder (Bagian A)
-- [ ] **2.1** Inisialisasi struktur proyek `/backend` (Express + TypeScript + Prisma schema PostgreSQL) — `feat(backend): scaffold express typescript mvc and prisma schema`
+- [x] **2.1** Inisialisasi struktur proyek `/backend` (Express + TypeScript + Prisma schema PostgreSQL) — `feat(backend): scaffold express typescript mvc and prisma schema`
 - [ ] **2.2** Implementasi `Entity`, `DTO` (validasi Zod), dan `IncidentRepository` (idempotent by `message_id`) — `feat(backend): add incident entity, zod dtos, and repository`
 - [ ] **2.3** Implementasi idempotent data seeder (`prisma/seed.ts`) — `feat(backend): add idempotent database seeder`
 
