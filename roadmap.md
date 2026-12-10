@@ -13,7 +13,7 @@ Daftar tugas bertahap untuk **Smart Customer Feedback & Incident Triage System**
 
 ## Fase 3 — AI Triage Pipeline & Third-Party Retry Integration (Bagian A)
 - [x] **3.1** Implementasi `AiTriageService` (dukungan LLM API + structured fallback & safe JSON parsing) — `feat(backend): implement ai triage pipeline with safe parsing`
-- [ ] **3.2** Implementasi `RetryExecutor`, `NotionSyncService`, dan `WhatsAppReplyService` (mock + simulasi kegagalan 429/500/timeout) — `feat(backend): add notion and whatsapp integrations with retry backoff`
+- [x] **3.2** Implementasi `RetryExecutor`, `NotionSyncService`, dan `WhatsAppReplyService` (mock + simulasi kegagalan 429/500/timeout) — `feat(backend): add notion and whatsapp integrations with retry backoff`
 - [ ] **3.3** Implementasi `IncidentService`, `IncidentController`, routes REST API, dan entrypoint server — `feat(backend): wire webhook, metrics, override, and retry endpoints`
 
 ## Fase 4 — Operational Monitoring Dashboard (Bagian B)
