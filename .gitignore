@@ -26,3 +26,9 @@ Thumbs.db
 # IDE
 .vscode/
 .idea/
+
+# Local demo video, subtitles, and proof guide deliverables (untracked)
+deliverables/
+*.mp4
+*.srt
+*proof-guide*.pdf
