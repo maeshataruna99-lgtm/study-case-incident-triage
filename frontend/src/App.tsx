@@ -54,8 +54,11 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [simulatorOpen, setSimulatorOpen] = useState(false);
+  const [searchDropdownOpen, setSearchDropdownOpen] = useState(false);
+  const [highlightedIncidentId, setHighlightedIncidentId] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchWrapperRef = useRef<HTMLDivElement>(null);
 
   // Debounce pencarian 250ms agar tidak memicu request di setiap karakter yang diketik
   useEffect(() => {
@@ -68,10 +71,46 @@ export function App() {
 
   function handleSearchChange(value: string) {
     setSearchQuery(value);
+    setSearchDropdownOpen(value.trim().length > 0);
     if (value.trim().length > 0 && activeTab === "overview") {
       setActiveTab("feed");
     }
   }
+
+  function handleJumpToIncident(item: IncidentItem) {
+    setSearchDropdownOpen(false);
+    if (activeTab === "overview") {
+      setActiveTab("feed");
+    }
+    setHighlightedIncidentId(item.id);
+    window.requestAnimationFrame(() => {
+      document.getElementById(`incident-row-${item.id}`)?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    });
+  }
+
+  useEffect(() => {
+    function handleOutsideClick(event: MouseEvent) {
+      if (
+        searchWrapperRef.current &&
+        !searchWrapperRef.current.contains(event.target as Node)
+      ) {
+        setSearchDropdownOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  useEffect(() => {
+    if (!highlightedIncidentId) return;
+    const timer = window.setTimeout(() => {
+      setHighlightedIncidentId(null);
+    }, 2400);
+    return () => window.clearTimeout(timer);
+  }, [highlightedIncidentId]);
 
   const loadMetrics = useCallback(async () => {
     try {
@@ -264,26 +303,84 @@ export function App() {
           <span className="brand-sub">CONSOLE</span>
         </div>
 
-        <label className="search-box" aria-label="Cari insiden">
-          <Search size={15} strokeWidth={1.5} aria-hidden="true" />
-          <input
-            ref={searchInputRef}
-            type="search"
-            placeholder="Cari message ID, nama, nomor HP, kategori, atau keluhan"
-            value={searchQuery}
-            onChange={(e) => handleSearchChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                setDebouncedSearch(searchQuery);
-                setPage(1);
-                if (activeTab === "overview" && searchQuery.trim().length > 0) {
-                  setActiveTab("feed");
+        <div className="search-wrapper" ref={searchWrapperRef}>
+          <label className="search-box" aria-label="Cari insiden">
+            <Search size={15} strokeWidth={1.5} aria-hidden="true" />
+            <input
+              ref={searchInputRef}
+              type="search"
+              placeholder="Cari message ID, nama, nomor HP, kategori, atau keluhan"
+              value={searchQuery}
+              onFocus={() => {
+                if (searchQuery.trim().length > 0) {
+                  setSearchDropdownOpen(true);
                 }
-              }
-            }}
-          />
-          <span className="keycap">/</span>
-        </label>
+              }}
+              onChange={(e) => handleSearchChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  setSearchDropdownOpen(false);
+                } else if (e.key === "Enter") {
+                  setDebouncedSearch(searchQuery);
+                  setPage(1);
+                  setSearchDropdownOpen(false);
+                  if (activeTab === "overview" && searchQuery.trim().length > 0) {
+                    setActiveTab("feed");
+                  }
+                }
+              }}
+            />
+            <span className="keycap">/</span>
+          </label>
+
+          {searchDropdownOpen && searchQuery.trim().length > 0 && (
+            <div className="search-dropdown" role="listbox" aria-label="Hasil pencarian cepat">
+              <div className="search-dropdown-header">
+                <span>
+                  {tableFetching || searchQuery !== debouncedSearch
+                    ? "Mencari..."
+                    : `${totalCount} hasil terfilter`}
+                </span>
+                <span>Klik untuk lompat ke data</span>
+              </div>
+
+              {incidents.length === 0 && !(tableFetching || searchQuery !== debouncedSearch) ? (
+                <div className="search-dropdown-empty">Tidak ada data yang cocok.</div>
+              ) : (
+                <div className="search-dropdown-list">
+                  {incidents.slice(0, 6).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="option"
+                      aria-selected={highlightedIncidentId === item.id}
+                      className="search-dropdown-item"
+                      onClick={() => handleJumpToIncident(item)}
+                    >
+                      <div className="search-dropdown-top">
+                        <span className="msg-id">{item.message_id}</span>
+                        <span className="search-dropdown-customer">{item.customer_name}</span>
+                        <span className="badge badge-category">{item.category}</span>
+                        <span className={`badge badge-${item.urgency.toLowerCase()}`}>
+                          {item.urgency}
+                        </span>
+                      </div>
+                      <div className="search-dropdown-summary">
+                        {item.summary || item.message_text}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {totalCount > 6 && (
+                <div className="search-dropdown-footer">
+                  Menampilkan 6 dari {totalCount} hasil — lihat tabel di bawah
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         <div className="topbar-actions">
           <label className="model-selector" title="Pilih model AI aktif (default: DeepSeek)">
@@ -449,7 +546,13 @@ export function App() {
             <span>/</span>
             <span>Incident triage</span>
             <span>/</span>
-            <span>{activeTab === "failed" ? "Failed syncs" : "Overview"}</span>
+            <span>
+              {activeTab === "failed"
+                ? "Failed syncs"
+                : activeTab === "feed"
+                  ? "Incident feed"
+                  : "Overview"}
+            </span>
           </div>
 
           <div className="page-header">
@@ -523,6 +626,7 @@ export function App() {
             onOverrideCategory={handleOverrideCategory}
             onRetrySync={handleRetrySync}
             busyId={busyId}
+            highlightedId={highlightedIncidentId}
           />
         </main>
       </div>
