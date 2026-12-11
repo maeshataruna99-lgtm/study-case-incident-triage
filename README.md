@@ -1,9 +1,51 @@
 # 🚨 Smart Customer Feedback & Incident Triage System
 
-Sistem otomatisasi penanganan keluhan dan masukan pelanggan berbasis **Webhook Receiver**, **AI Triage & Multimodal NLP Pipeline**, **Eskalasi Notion & WhatsApp dengan Exponential Backoff Retry**, serta **Operational Monitoring Dashboard** dalam arsitektur **Turborepo Monorepo**.
+Sistem sederhana untuk menerima pesan keluhan pelanggan, mengelompokkannya otomatis menggunakan AI, menindaklanjuti kasus darurat ke Notion & WhatsApp, serta memantaunya lewat dashboard operasional.
 
 ---
 
+## 🧭 Navigasi Cepat (Jump Links)
+
+| Bagian | Isi Ringkas | Link Langsung |
+|---|---|---|
+| **Tujuan & Workflow** | Alasan proyek dibuat & alur kerja singkat | [Lihat Penjelasan](#tujuan-workflow) |
+| **Kelengkapan File Wajib** | Checklist file syarat pengumpulan study case | [Lihat Checklist](#kelengkapan-file-wajib) |
+| **Ringkasan Deliverable** | Pemetaan spesifikasi Bagian A–D ke kode | [Lihat Deliverable](#ringkasan-deliverable) |
+| **Cara Menjalankan** | Setup Docker Compose & lokal (Turborepo) | [Lihat Panduan](#panduan-instalasi) |
+| **API & Contoh Uji** | Daftar endpoint & contoh `curl` | [Lihat API](#daftar-endpoint) |
+| **Automated Tests** | Cara menjalankan test, lint, dan build | [Lihat Pengujian](#pengujian-linting-build) |
+| **File Requirement** | Dokumen & konfigurasi wajib proyek | [`REVIEW_NOTES.md`](./REVIEW_NOTES.md) · [`AI_USAGE.md`](./AI_USAGE.md) · [`docker-compose.yml`](./docker-compose.yml) · [`.env.example`](./.env.example) |
+
+---
+
+<a id="tujuan-workflow"></a>
+## 🎯 Tujuan & Alur Kerja Singkat
+
+Proyek ini dibuat untuk **menghemat waktu tim operasional** dalam menangani pesan keluhan pelanggan yang masuk setiap hari. Tanpa sistem ini, tim harus membaca semua pesan satu per satu untuk membedakan mana pertanyaan biasa dan mana gangguan serius yang harus segera ditangani.
+
+Alur kerjanya berjalan dalam 4 langkah sederhana:
+
+1. **Terima & Simpan Pesan** — Keluhan masuk lewat webhook (`POST /api/webhooks/incoming-message`). Sistem mengecek `message_id` agar pesan yang sama tidak diproses dua kali, lalu menyimpannya ke PostgreSQL.
+2. **Klasifikasi Otomatis oleh AI** — AI membaca teks (dan gambar lampiran jika ada), lalu menghasilkan 4 hal: **Kategori**, **Sentimen**, **Tingkat Urgensi**, dan **Ringkasan** maksimal 2 kalimat. Jika API key tidak diisi atau AI sedang error, sistem memakai aturan cadangan lokal agar tetap berjalan.
+3. **Eskalasi Kasus Darurat** — Jika urgensi bernilai `High` atau `Critical`, sistem otomatis mencatat tiket ke Notion dan mengirim balasan WhatsApp ke pelanggan. Jika koneksi gagal atau timeout, sistem mencoba ulang otomatis.
+4. **Pantau & Kelola di Dashboard** — Semua insiden tampil di dashboard React. Tim bisa memantau angka ringkasan, mencari data, mengubah kategori secara manual, atau menekan tombol retry jika ada pengiriman yang gagal.
+
+---
+
+<a id="kelengkapan-file-wajib"></a>
+## ✅ Konfirmasi Kelengkapan File Wajib
+
+| Syarat File | Keterangan | Lokasi File | Status |
+|---|---|---|---|
+| `README.md` & `.env.example` | Panduan menjalankan aplikasi & templat environment variables | [`README.md`](./README.md) · [`.env.example`](./.env.example) | Tersedia |
+| `docker-compose.yml` & `Dockerfile` | Konfigurasi container Database, Backend, dan Frontend | [`docker-compose.yml`](./docker-compose.yml) · [`backend/Dockerfile`](./backend/Dockerfile) · [`frontend/Dockerfile`](./frontend/Dockerfile) | Tersedia |
+| `REVIEW_NOTES.md` | Analisis code review & dampak pre-release Bagian C (Laravel) | [`REVIEW_NOTES.md`](./REVIEW_NOTES.md) | Tersedia |
+| `AI_USAGE.md` | Log penggunaan AI assistant, prompt kunci, & perbaikan manual | [`AI_USAGE.md`](./AI_USAGE.md) | Tersedia |
+| Unit / Integration Test | 4 test suite (18 test cases) dengan Jest & Supertest | [`tests/`](./tests) | Tersedia |
+
+---
+
+<a id="ringkasan-deliverable"></a>
 ## 📋 Ringkasan Deliverable & Bukti Kesesuaian Study Case
 
 | Bagian Study Case | Syarat Spesifikasi | Bukti Implementasi di Repository |
@@ -82,6 +124,7 @@ Webhook (WhatsApp / Client / Simulator UI)
 
 ---
 
+<a id="panduan-instalasi"></a>
 ## 🚀 Panduan Instalasi Step-by-Step
 
 ### Opsi 1 — Menjalankan via Docker Compose (Direkomendasikan, 1 Perintah Langsung Jalan)
@@ -137,6 +180,7 @@ Tidak perlu menyalin `.env` atau menjalankan migrasi/seeding secara manual—sel
 
 ---
 
+<a id="daftar-endpoint"></a>
 ## 🔌 Daftar Endpoint REST API
 
 | Method | Endpoint | Deskripsi |
@@ -183,6 +227,7 @@ curl -X POST http://localhost:4000/api/webhooks/incoming-message \
 
 ---
 
+<a id="pengujian-linting-build"></a>
 ## ✅ Pengujian, Linting & Build
 
 ```bash
