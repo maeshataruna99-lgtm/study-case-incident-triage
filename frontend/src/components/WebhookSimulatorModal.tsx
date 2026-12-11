@@ -1,6 +1,14 @@
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { X } from "lucide-react";
 import type { SimulateWebhookPayload } from "../types/incident";
+
+const DEFAULT_SENDER_PHONE = "+6281234567890";
+const DEFAULT_CUSTOMER_NAME = "Budi Santoso";
+const DEFAULT_MESSAGE_TEXT = "Aplikasi selalu force close saat saya klik tombol bayar!";
+
+function createDefaultMessageId(): string {
+  return `MSG-2026-${Math.floor(100 + Math.random() * 900)}`;
+}
 
 interface WebhookSimulatorModalProps {
   open: boolean;
@@ -17,18 +25,30 @@ export function WebhookSimulatorModal({
   onClose,
   onSubmit,
 }: WebhookSimulatorModalProps) {
-  const [messageId, setMessageId] = useState(`MSG-2026-${Math.floor(100 + Math.random() * 900)}`);
-  const [senderPhone, setSenderPhone] = useState("+6281234567890");
-  const [customerName, setCustomerName] = useState("Budi Santoso");
-  const [messageText, setMessageText] = useState(
-    "Aplikasi selalu force close saat saya klik tombol bayar!",
-  );
+  const [messageId, setMessageId] = useState(createDefaultMessageId);
+  const [senderPhone, setSenderPhone] = useState(DEFAULT_SENDER_PHONE);
+  const [customerName, setCustomerName] = useState(DEFAULT_CUSTOMER_NAME);
+  const [messageText, setMessageText] = useState(DEFAULT_MESSAGE_TEXT);
   const [imageUrl, setImageUrl] = useState("");
   const [notionFail, setNotionFail] = useState<"" | "429" | "500" | "timeout">("");
   const [whatsappFail, setWhatsappFail] = useState<"" | "429" | "500" | "timeout">("");
   const [submitting, setSubmitting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!open) return null;
+
+  function resetForm() {
+    setMessageId(createDefaultMessageId());
+    setSenderPhone(DEFAULT_SENDER_PHONE);
+    setCustomerName(DEFAULT_CUSTOMER_NAME);
+    setMessageText(DEFAULT_MESSAGE_TEXT);
+    setImageUrl("");
+    setNotionFail("");
+    setWhatsappFail("");
+    if (fileInputRef.current) {
+      fileInputRef.current.value = "";
+    }
+  }
 
   function handleFileUpload(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
@@ -59,6 +79,7 @@ export function WebhookSimulatorModal({
         timestamp: new Date().toISOString(),
         ...(Object.keys(simulateFailure).length > 0 ? { simulate_failure: simulateFailure } : {}),
       });
+      resetForm();
       onClose();
     } finally {
       setSubmitting(false);
@@ -140,6 +161,7 @@ export function WebhookSimulatorModal({
             <div className="field">
               <label htmlFor="sim-image-file">Upload gambar (base64)</label>
               <input
+                ref={fileInputRef}
                 id="sim-image-file"
                 type="file"
                 accept="image/png,image/jpeg,image/webp,image/gif"

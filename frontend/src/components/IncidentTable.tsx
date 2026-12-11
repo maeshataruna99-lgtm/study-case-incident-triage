@@ -29,6 +29,7 @@ interface IncidentTableProps {
   onOverrideCategory: (id: string, category: IncidentCategory) => Promise<void>;
   onRetrySync: (id: string, target: "notion" | "whatsapp" | "all") => Promise<void>;
   busyId: string | null;
+  highlightedId?: string | null;
 }
 
 /**
@@ -80,6 +81,7 @@ export function IncidentTable({
   onOverrideCategory,
   onRetrySync,
   busyId,
+  highlightedId,
 }: IncidentTableProps) {
   const startItem = totalCount === 0 ? 0 : (page - 1) * limit + 1;
   const endItem = Math.min(page * limit, totalCount);
@@ -193,7 +195,11 @@ export function IncidentTable({
                   item.integrations.whatsapp.status === "FAILED";
 
                 return (
-                  <tr key={item.id}>
+                  <tr
+                    key={item.id}
+                    id={`incident-row-${item.id}`}
+                    className={highlightedId === item.id ? "row-highlighted" : undefined}
+                  >
                     <td>
                       <div className="msg-id">{item.message_id}</div>
                       <div className="customer-meta">{item.customer_name}</div>
